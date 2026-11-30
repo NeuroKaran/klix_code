@@ -139,7 +139,12 @@ class GeminiAdapter(
                 } catch (_: Exception) {
                     responseBody
                 }
-                throw IllegalStateException("Gemini API Error (${response.code}): $errorMsg")
+                throw ApiError.fromHttpResponse(
+                    httpCode = response.code,
+                    providerName = "Gemini",
+                    rawMessage = errorMsg,
+                    modelId = request.model
+                )
             }
 
             val respJson = JSONObject(responseBody)

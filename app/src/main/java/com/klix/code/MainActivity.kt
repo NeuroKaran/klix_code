@@ -1443,6 +1443,7 @@ class MainActivity : ComponentActivity() {
                             onRejectTool = { agentViewModel.rejectPendingTool() },
                             onAnswerQuestion = { answers -> agentViewModel.answerQuestion(answers) },
                             onCancelTask = { agentViewModel.cancelTask() },
+                            onRetryLastMessage = { agentViewModel.retryLastMessage() },
                             onClearChat = { agentViewModel.clearChat() },
                             onOpenSettings = { agentViewModel.toggleSettings() },
                             onReviewDiff = { diff -> agentViewModel.openReviewDiff(diff) },

@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -50,12 +51,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Difference
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
@@ -185,6 +188,7 @@ fun AgentChatPanel(
     onRejectTool: () -> Unit,
     onAnswerQuestion: (List<String>) -> Unit = {},
     onCancelTask: () -> Unit,
+    onRetryLastMessage: () -> Unit = {},
     onClearChat: () -> Unit,
     onOpenSettings: () -> Unit,
     onReviewDiff: (FileDiff) -> Unit,
@@ -444,6 +448,59 @@ fun AgentChatPanel(
                                     color = TextSecondary,
                                     fontWeight = FontWeight.Medium
                                 )
+                            }
+                        }
+                    }
+
+                    // Error Status with Retry Button
+                    if (status == HarnessStatus.ERROR) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(AccentError.copy(alpha = 0.1f))
+                                    .border(0.5.dp, AccentError.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = AccentError,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = statusMessage ?: "Error",
+                                        fontSize = 12.5.sp,
+                                        color = AccentError,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                TextButton(
+                                    onClick = onRetryLastMessage,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        tint = AccentError,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Retry",
+                                        fontSize = 12.sp,
+                                        color = AccentError,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
                     }

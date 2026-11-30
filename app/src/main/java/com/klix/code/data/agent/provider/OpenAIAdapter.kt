@@ -107,7 +107,12 @@ class OpenAIAdapter(
                 } catch (_: Exception) {
                     responseBody
                 }
-                throw IllegalStateException("OpenAI API Error (${response.code}): $errorMsg")
+                throw ApiError.fromHttpResponse(
+                    httpCode = response.code,
+                    providerName = "OpenAI",
+                    rawMessage = errorMsg,
+                    modelId = request.model
+                )
             }
 
             val respJson = JSONObject(responseBody)

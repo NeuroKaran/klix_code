@@ -478,6 +478,11 @@ class AgentViewModel @JvmOverloads constructor(
         harness.cancelTask()
     }
 
+    fun retryLastMessage() {
+        syncHarnessConfig()
+        harness.retryLastMessage()
+    }
+
     fun clearChat() {
         harness.clearHistory()
     }

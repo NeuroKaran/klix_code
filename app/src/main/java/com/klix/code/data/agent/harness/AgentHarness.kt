@@ -465,6 +465,28 @@ class AgentHarness(
         _pendingQuestion.value = null
     }
 
+    /**
+     * Retries the last user message by removing the error response and re-submitting.
+     * Returns true if a retry was initiated, false if there was nothing to retry.
+     */
+    fun retryLastMessage(): Boolean {
+        // Find the last user message
+        val currentMessages = _messages.value
+        val lastUserIndex = currentMessages.indexOfLast { it.role == MessageRole.USER }
+        if (lastUserIndex < 0) return false
+
+        val lastUserMessage = currentMessages[lastUserIndex]
+
+        // Remove everything after (and including) the last user message
+        // so startTask can re-add it cleanly
+        _messages.value = currentMessages.subList(0, lastUserIndex)
+        _status.value = HarnessStatus.IDLE
+        _statusMessage.value = null
+
+        startTask(lastUserMessage.content, lastUserMessage.command)
+        return true
+    }
+
     fun clearHistory() {
         cancelTask()
         _messages.value = emptyList()
@@ -574,12 +596,34 @@ class AgentHarness(
 
                 processNextToolInBatch()
 
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _status.value = HarnessStatus.ERROR
-                _statusMessage.value = "Error: ${e.message}"
+
+                // Convert raw exceptions into user-friendly messages
+                val apiError = when (e) {
+                    is com.klix.code.data.agent.provider.ApiError -> e
+                    else -> com.klix.code.data.agent.provider.ApiError.fromException(
+                        providerName = currentSettings.activeProvider.displayName,
+                        cause = e
+                    )
+                }
+
+                val friendlyMessage = apiError.message ?: "Something went wrong. Please try again."
+                val statusHint = when (apiError) {
+                    is com.klix.code.data.agent.provider.ApiError.Unauthorized -> "Invalid API key"
+                    is com.klix.code.data.agent.provider.ApiError.ModelNotFound -> "Model unavailable"
+                    is com.klix.code.data.agent.provider.ApiError.RateLimited -> "Rate limited"
+                    is com.klix.code.data.agent.provider.ApiError.ServiceOverloaded -> "Server busy"
+                    is com.klix.code.data.agent.provider.ApiError.NetworkError -> "Connection error"
+                    else -> "Error"
+                }
+                _statusMessage.value = statusHint
+
                 val errorMsg = ChatMessage(
                     role = MessageRole.ASSISTANT,
-                    content = "Encountered an error: ${e.message}"
+                    content = friendlyMessage
                 )
                 _messages.value = _messages.value + errorMsg
                 notifySessionUpdated()

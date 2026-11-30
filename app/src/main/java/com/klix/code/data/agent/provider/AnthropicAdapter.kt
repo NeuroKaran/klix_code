@@ -130,7 +130,12 @@ class AnthropicAdapter(
                 } catch (_: Exception) {
                     responseBody
                 }
-                throw IllegalStateException("Anthropic API Error (${response.code}): $errorMsg")
+                throw ApiError.fromHttpResponse(
+                    httpCode = response.code,
+                    providerName = "Anthropic",
+                    rawMessage = errorMsg,
+                    modelId = request.model
+                )
             }
 
             val respJson = JSONObject(responseBody)
