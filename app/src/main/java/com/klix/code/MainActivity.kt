@@ -1412,6 +1412,10 @@ class MainActivity : ComponentActivity() {
 
                 // Agent Chat Panel (Modal Bottom Sheet)
                 if (isAgentPanelOpen) {
+                    val availableModels by agentViewModel.availableModels.collectAsState()
+                    LaunchedEffect(agentSettings.activeProvider) {
+                        agentViewModel.fetchModelsForProvider(agentSettings.activeProvider, forceRefresh = false)
+                    }
                     ModalBottomSheet(
                         onDismissRequest = { isAgentPanelOpen = false },
                         sheetState = agentSheetState,
@@ -1430,6 +1434,10 @@ class MainActivity : ComponentActivity() {
                             activeSessionId = agentActiveSessionId,
                             availableFiles = agentAvailableFiles,
                             availableSlashCommands = agentSlashCommands,
+                            availableModels = availableModels,
+                            onSelectModel = { modelId ->
+                                agentViewModel.updateSettings(agentSettings.copy(activeModel = modelId))
+                            },
                             onOpenSlashCommandManager = { agentViewModel.toggleSlashCommandManager(true) },
                             onCreateSession = { agentViewModel.createNewSession() },
                             onSwitchSession = { id -> agentViewModel.switchSession(id) },

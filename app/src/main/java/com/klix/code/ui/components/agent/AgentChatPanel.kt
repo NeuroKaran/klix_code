@@ -69,6 +69,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -110,6 +112,8 @@ import androidx.compose.ui.unit.sp
 import com.klix.code.data.agent.command.SlashCommand
 import com.klix.code.data.agent.harness.HarnessStatus
 import com.klix.code.data.agent.harness.PendingApproval
+import com.klix.code.data.agent.model.DiscoveredModel
+import com.klix.code.data.agent.model.ModelDiscoveryRepository
 import com.klix.code.data.agent.model.ModelProvider
 import com.klix.code.data.agent.model.ProviderSettings
 import com.klix.code.data.agent.provider.ChatMessage
@@ -178,6 +182,8 @@ fun AgentChatPanel(
     activeSessionId: String = "",
     availableFiles: List<TaggedFileItem> = emptyList(),
     availableSlashCommands: List<SlashCommand> = emptyList(),
+    availableModels: List<DiscoveredModel> = emptyList(),
+    onSelectModel: (String) -> Unit = {},
     onOpenSlashCommandManager: () -> Unit = {},
     onCreateSession: () -> Unit = {},
     onSwitchSession: (String) -> Unit = {},
@@ -199,10 +205,31 @@ fun AgentChatPanel(
     val listState = rememberLazyListState()
 
     var showSessionSheet by remember { mutableStateOf(false) }
+    var showModelMenu by remember { mutableStateOf(false) }
     var sessionToRename by remember { mutableStateOf<ChatSession?>(null) }
     var sessionToDelete by remember { mutableStateOf<ChatSession?>(null) }
     var showClearChatDialog by remember { mutableStateOf(false) }
     var renameTitleInput by remember { mutableStateOf("") }
+
+    val modelsForActiveProvider = remember(availableModels, settings.activeProvider, settings.activeModel) {
+        val matching = availableModels.filter { it.provider == settings.activeProvider }
+        val base = if (matching.isNotEmpty()) {
+            matching
+        } else {
+            ModelDiscoveryRepository().getDefaultModels(settings.activeProvider)
+        }
+        if (base.any { it.id == settings.activeModel }) {
+            base
+        } else {
+            listOf(
+                DiscoveredModel(
+                    id = settings.activeModel,
+                    name = settings.activeModel.substringAfterLast('/'),
+                    provider = settings.activeProvider
+                )
+            ) + base
+        }
+    }
 
     val activeSession = sessions.find { it.id == activeSessionId } ?: sessions.firstOrNull()
     val isDark = LocalIsDarkTheme.current
@@ -263,23 +290,27 @@ fun AgentChatPanel(
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Left: Screen Title
             Text(
                 text = "Klix AI Agent",
                 style = KlixTypography.screenTitle,
-                color = KlixInkPrimary
+                color = KlixInkPrimary,
+                maxLines = 1,
+                softWrap = false
             )
 
             // Right: Dropdown Pill "Chat 1 ▾" + Quick Actions
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
                 // Session Selector Capsule Pill "Chat 1 ▾"
                 Box(
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .clip(CircleShape)
                         .background(KlixSurfaceCardItem)
                         .border(1.dp, KlixBorderHairline, CircleShape)
@@ -297,7 +328,9 @@ fun AgentChatPanel(
                             fontWeight = FontWeight.Bold,
                             color = KlixInkPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
@@ -348,12 +381,110 @@ fun AgentChatPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                GlassBadge(
-                    text = settings.activeModel.substringAfterLast('/'),
-                    modifier = Modifier.widthIn(max = 180.dp),
-                    containerColor = CyanDimColor,
-                    textColor = CyanBrandColor
-                )
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 200.dp)
+                            .clip(CircleShape)
+                            .background(CyanDimColor)
+                            .border(0.8.dp, CyanBorderColor, CircleShape)
+                            .pressEffect(0.95f)
+                            .clickable { showModelMenu = true }
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = settings.activeModel.substringAfterLast('/'),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace,
+                            color = CyanBrandColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Choose Model",
+                            tint = CyanBrandColor,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showModelMenu,
+                        onDismissRequest = { showModelMenu = false },
+                        shape = RoundedCornerShape(18.dp),
+                        containerColor = KlixSurfaceCardItem,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 12.dp,
+                        modifier = Modifier
+                            .widthIn(min = 220.dp, max = 300.dp)
+                            .heightIn(max = 320.dp)
+                            .border(1.dp, KlixBorderHairline, RoundedCornerShape(18.dp))
+                    ) {
+                        Text(
+                            text = settings.activeProvider.displayName,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                        HorizontalDivider(color = KlixBorderHairline)
+
+                        modelsForActiveProvider.forEach { model ->
+                            val isSelected = model.id == settings.activeModel
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = model.id.substringAfterLast('/'),
+                                                fontSize = 12.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) CyanBrandColor else KlixInkPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (model.displayName.isNotBlank() &&
+                                                !model.displayName.equals(model.id.substringAfterLast('/'), ignoreCase = true)
+                                            ) {
+                                                Text(
+                                                    text = model.displayName,
+                                                    fontSize = 10.sp,
+                                                    color = TextMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = "Selected",
+                                                tint = CyanBrandColor,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    showModelMenu = false
+                                    onSelectModel(model.id)
+                                }
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = settings.activeProvider.displayName,
                     fontSize = 11.sp,
