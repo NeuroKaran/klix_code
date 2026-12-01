@@ -1,13 +1,22 @@
 package com.klix.code.ui.components.agent
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import com.klix.code.ui.theme.LocalIsDarkTheme
 import androidx.compose.foundation.background
@@ -38,6 +47,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -206,6 +217,7 @@ fun AgentChatPanel(
 
     var showSessionSheet by remember { mutableStateOf(false) }
     var showModelMenu by remember { mutableStateOf(false) }
+    var showComposerMenu by remember { mutableStateOf(false) }
     var sessionToRename by remember { mutableStateOf<ChatSession?>(null) }
     var sessionToDelete by remember { mutableStateOf<ChatSession?>(null) }
     var showClearChatDialog by remember { mutableStateOf(false) }
@@ -278,131 +290,64 @@ fun AgentChatPanel(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(DarkBg)
-            .navigationBarsPadding()
+            .background(KlixBgRootGradient)
             .imePadding()
     ) {
-        // Top Modern Header Bar matching Screen 3
+        // Auto-close "+" composer menu if typing triggers @ or / autocomplete
+        LaunchedEffect(isTaggingActive, isSlashCommandActive) {
+            if (isTaggingActive || isSlashCommandActive) {
+                showComposerMenu = false
+            }
+        }
+
+        // Top Header Bar with Gemini-inspired inline model selector
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KlixBgRootGradient)
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Left: Screen Title
-            Text(
-                text = "Klix AI Agent",
-                style = KlixTypography.screenTitle,
-                color = KlixInkPrimary,
-                maxLines = 1,
-                softWrap = false
-            )
-
-            // Right: Dropdown Pill "Chat 1 ▾" + Quick Actions
+            // Left: Brand Title + Inline Borderless Model Selector ("Klix AI  Model ▾")
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Session Selector Capsule Pill "Chat 1 ▾"
-                Box(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(CircleShape)
-                        .background(KlixSurfaceCardItem)
-                        .border(1.dp, KlixBorderHairline, CircleShape)
-                        .pressEffect(0.95f)
-                        .clickable { showSessionSheet = true }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = activeSession?.title ?: "Chat 1",
-                            style = KlixTypography.bodySecondary,
-                            fontWeight = FontWeight.Bold,
-                            color = KlixInkPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = "Switch Chat",
-                            tint = KlixInkSecondary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = "Klix AI",
+                    style = KlixTypography.screenTitle.copy(
+                        fontSize = 20.sp,
+                        lineHeight = 26.sp
+                    ),
+                    color = KlixInkPrimary,
+                    maxLines = 1,
+                    softWrap = false
+                )
 
-                if (messages.isNotEmpty()) {
-                    IconButton(
-                        onClick = { showClearChatDialog = true },
-                        modifier = Modifier.size(32.dp).pressEffect(0.9f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = "Clear Conversation",
-                            tint = AccentError,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
-
-                IconButton(onClick = onClose, modifier = Modifier.size(32.dp).pressEffect(0.9f)) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = KlixInkSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-
-        // Subheader Info: Model Chip & Token Count
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 38.dp)
-                .background(GlassSurfaceColor)
-                .padding(horizontal = 14.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.weight(1f, fill = false),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box {
+                Box(modifier = Modifier.weight(1f, fill = false)) {
                     val activeModelDisplayName = modelsForActiveProvider
                         .find { it.id == settings.activeModel }
                         ?.displayName
                         ?: settings.activeModel.substringAfterLast('/')
+
                     Row(
                         modifier = Modifier
-                            .widthIn(max = 200.dp)
-                            .clip(CircleShape)
-                            .background(CyanDimColor)
-                            .border(0.8.dp, CyanBorderColor, CircleShape)
-                            .pressEffect(0.95f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .pressEffect(0.96f)
                             .clickable { showModelMenu = true }
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = activeModelDisplayName,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = CyanBrandColor,
+                            style = KlixTypography.bodyPrimary.copy(
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = KlixInkSecondary,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
@@ -411,8 +356,8 @@ fun AgentChatPanel(
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
                             contentDescription = "Choose Model",
-                            tint = CyanBrandColor,
-                            modifier = Modifier.size(14.dp)
+                            tint = KlixInkSecondary,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
 
@@ -424,19 +369,37 @@ fun AgentChatPanel(
                         tonalElevation = 0.dp,
                         shadowElevation = 12.dp,
                         modifier = Modifier
-                            .widthIn(min = 220.dp, max = 300.dp)
-                            .heightIn(max = 320.dp)
+                            .widthIn(min = 230.dp, max = 300.dp)
+                            .heightIn(max = 360.dp)
                             .border(1.dp, KlixBorderHairline, RoundedCornerShape(18.dp))
                     ) {
-                        Text(
-                            text = settings.activeProvider.displayName,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = settings.activeProvider.displayName,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (totalTokens > 0) {
+                                Text(
+                                    text = "$totalTokens tok",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = TextMuted,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                         HorizontalDivider(color = KlixBorderHairline)
 
                         modelsForActiveProvider.forEach { model ->
@@ -485,29 +448,99 @@ fun AgentChatPanel(
                                 }
                             )
                         }
+
+                        HorizontalDivider(color = KlixBorderHairline)
+                        DropdownMenuItem(
+                            text = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Settings,
+                                        contentDescription = null,
+                                        tint = KlixInkSecondary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Provider & API Settings",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = KlixInkSecondary
+                                    )
+                                }
+                            },
+                            onClick = {
+                                showModelMenu = false
+                                onOpenSettings()
+                            }
+                        )
                     }
                 }
-                Text(
-                    text = settings.activeProvider.displayName,
-                    fontSize = 11.sp,
-                    color = TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    softWrap = false,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            // Right: Session Selector Capsule Pill "Chat 1 ▾" + Quick Actions
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Session Selector Capsule Pill "Chat 1 ▾"
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 112.dp)
+                        .clip(CircleShape)
+                        .background(KlixSurfaceCardItem)
+                        .border(1.dp, KlixBorderHairline, CircleShape)
+                        .pressEffect(0.95f)
+                        .clickable { showSessionSheet = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = activeSession?.title ?: "Chat 1",
+                            style = KlixTypography.bodySecondary,
+                            fontWeight = FontWeight.Bold,
+                            color = KlixInkPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Switch Chat",
+                            tint = KlixInkSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
 
-            Text(
-                text = if (totalTokens > 0) "$totalTokens tokens" else "Ready",
-                fontSize = 10.5.sp,
-                fontFamily = FontFamily.Monospace,
-                color = TextMuted,
-                maxLines = 1,
-                softWrap = false
-            )
+                if (messages.isNotEmpty()) {
+                    IconButton(
+                        onClick = { showClearChatDialog = true },
+                        modifier = Modifier.size(30.dp).pressEffect(0.9f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = "Clear Conversation",
+                            tint = AccentError,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                IconButton(onClick = onClose, modifier = Modifier.size(30.dp).pressEffect(0.9f)) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = KlixInkSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
         }
 
         // Messages Stream Container
@@ -518,10 +551,6 @@ fun AgentChatPanel(
         ) {
             if (messages.isEmpty()) {
                 EmptyAgentState(
-                    availableFiles = availableFiles,
-                    activeProvider = settings.activeProvider,
-                    activeModel = settings.activeModel,
-                    onOpenSettings = onOpenSettings,
                     onSelectSuggestion = { suggestion ->
                         promptInput = TextFieldValue(
                             text = suggestion,
@@ -638,6 +667,158 @@ fun AgentChatPanel(
                         }
                     }
                 }
+            }
+
+            // Dismiss scrim when "+" composer action menu is open
+            if (showComposerMenu) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showComposerMenu = false }
+                )
+            }
+
+            // Expandable "+" Composer Menu (opens Slash "/" & Tag "@" buttons)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 6.dp, bottom = 2.dp)
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showComposerMenu,
+                    enter = fadeIn(tween(140)) + scaleIn(
+                        initialScale = 0.92f,
+                        transformOrigin = TransformOrigin(0.12f, 1f),
+                        animationSpec = tween(160)
+                    ),
+                    exit = fadeOut(tween(110)) + scaleOut(
+                        targetScale = 0.92f,
+                        transformOrigin = TransformOrigin(0.12f, 1f),
+                        animationSpec = tween(120)
+                    )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .padding(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = KlixSurfaceCardItem,
+                            border = BorderStroke(1.dp, KlixBorderHairline),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.widthIn(min = 216.dp, max = 260.dp)
+                        ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    ) {
+                        // Option 1: Slash Commands "/"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val currentText = promptInput.text
+                                    val sel = promptInput.selection.end
+                                    val before = currentText.take(sel)
+                                    val after = currentText.drop(sel)
+                                    val needSpace = before.isNotEmpty() && !before.endsWith(" ")
+                                    val insert = if (needSpace) " /" else "/"
+                                    val newText = before + insert + after
+                                    val newSel = sel + insert.length
+                                    promptInput = TextFieldValue(text = newText, selection = TextRange(newSel))
+                                    showComposerMenu = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDark) Color(0xFF22293D) else Color(0xFFE2EDF7)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "/",
+                                    style = KlixTypography.codePill,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Slash commands",
+                                    style = KlixTypography.bodyPrimary,
+                                    color = KlixInkPrimary
+                                )
+                                Text(
+                                    text = "Run a / command or macro",
+                                    style = KlixTypography.caption,
+                                    color = KlixInkSecondary
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = KlixBorderHairline.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
+                        )
+
+                        // Option 2: Tag / Mention Files "@"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val currentText = promptInput.text
+                                    val sel = promptInput.selection.end
+                                    val before = currentText.take(sel)
+                                    val after = currentText.drop(sel)
+                                    val needSpace = before.isNotEmpty() && !before.endsWith(" ")
+                                    val insert = if (needSpace) " @" else "@"
+                                    val newText = before + insert + after
+                                    val newSel = sel + insert.length
+                                    promptInput = TextFieldValue(text = newText, selection = TextRange(newSel))
+                                    showComposerMenu = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDark) Color(0xFF22293D) else Color(0xFFE2EDF7)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AlternateEmail,
+                                    contentDescription = "Mention File",
+                                    tint = KlixInkSecondary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Tag files & folders",
+                                    style = KlixTypography.bodyPrimary,
+                                    color = KlixInkPrimary
+                                )
+                                Text(
+                                    text = "Mention @ workspace context",
+                                    style = KlixTypography.caption,
+                                    color = KlixInkSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+                    }
+            }
             }
         }
 
@@ -906,11 +1087,11 @@ fun AgentChatPanel(
             }
         }
 
-        // Bottom Floating Pill Composer Dock (Screen 3)
+        // Bottom Floating Pill Composer Dock
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KlixBgRootGradient)
+                .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Row(
@@ -924,57 +1105,34 @@ fun AgentChatPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Quick "/" Slash Command Button
+                // "+" Toggle Button (rotates 45° into "×" when Slash/Tag menu is visible)
+                val plusIconRotation by animateFloatAsState(
+                    targetValue = if (showComposerMenu) 45f else 0f,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "composerPlusRotation"
+                )
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
-                        .background(if (isDark) Color(0xFF22293D) else Color(0xFFE2EDF7))
-                        .clickable {
-                            val currentText = promptInput.text
-                            val sel = promptInput.selection.end
-                            val before = currentText.take(sel)
-                            val after = currentText.drop(sel)
-                            val needSpace = before.isNotEmpty() && !before.endsWith(" ")
-                            val insert = if (needSpace) " /" else "/"
-                            val newText = before + insert + after
-                            val newSel = sel + insert.length
-                            promptInput = TextFieldValue(text = newText, selection = TextRange(newSel))
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "/",
-                        style = KlixTypography.codePill,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F)
-                    )
-                }
-
-                // Quick "@" Tag Button
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(if (isDark) Color(0xFF22293D) else Color(0xFFE2EDF7))
-                        .clickable {
-                            val currentText = promptInput.text
-                            val sel = promptInput.selection.end
-                            val before = currentText.take(sel)
-                            val after = currentText.drop(sel)
-                            val needSpace = before.isNotEmpty() && !before.endsWith(" ")
-                            val insert = if (needSpace) " @" else "@"
-                            val newText = before + insert + after
-                            val newSel = sel + insert.length
-                            promptInput = TextFieldValue(text = newText, selection = TextRange(newSel))
-                        },
+                        .background(
+                            if (showComposerMenu) {
+                                if (isDark) Color(0xFF22293D) else Color(0xFFE2EDF7)
+                            } else {
+                                Color.Transparent
+                            }
+                        )
+                        .pressEffect(0.92f)
+                        .clickable { showComposerMenu = !showComposerMenu },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AlternateEmail,
-                        contentDescription = "Mention File",
-                        tint = KlixInkSecondary,
-                        modifier = Modifier.size(15.dp)
+                        imageVector = Icons.Default.Add,
+                        contentDescription = if (showComposerMenu) "Close options" else "Open command and file options",
+                        tint = if (showComposerMenu) KlixInkPrimary else KlixInkSecondary,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer { rotationZ = plusIconRotation }
                     )
                 }
 
@@ -1401,193 +1559,81 @@ fun AgentChatPanel(
 
 @Composable
 private fun EmptyAgentState(
-    availableFiles: List<TaggedFileItem>,
-    activeProvider: ModelProvider = ModelProvider.GEMINI,
-    activeModel: String = "gemini-2.5-flash",
-    onOpenSettings: () -> Unit = {},
     onSelectSuggestion: (String) -> Unit
 ) {
-    val isDark = LocalIsDarkTheme.current
+    val actionItems = listOf(
+        Triple(R.drawable.ic_icon_layers, "Summarize workspace architecture", "Summarize workspace architecture"),
+        Triple(R.drawable.ic_icon_search_code, "Find all TODOs & unfinished items", "Find all TODOs & unfinished items"),
+        Triple(R.drawable.ic_icon_test_tube, "Write unit tests for this project", "Write unit tests for this project"),
+        Triple(R.drawable.ic_icon_shield_check, "Check for crashes or edge cases", "Check for crashes or edge cases")
+    )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize()
     ) {
-        // Card 1: Quick Mentions & Model
-        Box(
+        val viewportHeight = maxHeight
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(KlixSurfaceBentoGroup)
-                .border(1.dp, KlixBorderHairline, RoundedCornerShape(22.dp))
-                .padding(16.dp)
+                .heightIn(min = viewportHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Quick Mentions & Model",
-                    style = KlixTypography.sectionHeader,
-                    color = KlixInkPrimary
-                )
+            Spacer(modifier = Modifier.weight(0.85f))
 
-                // Row 1: Pill chip [Active Provider Logo] activeModel
-                val logoRes = when (activeProvider) {
-                    ModelProvider.ANTHROPIC -> R.drawable.ic_logo_claude
-                    ModelProvider.OPENAI -> R.drawable.ic_logo_openai
-                    ModelProvider.CUSTOM_OPENAI_COMPATIBLE -> R.drawable.ic_logo_openrouter
-                    ModelProvider.GEMINI -> R.drawable.ic_logo_gemini
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (isDark) Color(0xFF22293D) else Color(0xFFEBE6F8))
-                        .border(1.dp, KlixBorderHairline, CircleShape)
-                        .clickable(onClick = onOpenSettings)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(id = logoRes),
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = activeModel.substringAfterLast('/'),
-                            style = KlixTypography.codePill,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+            // Centered Gemini-inspired Hero Greeting
+            Image(
+                painter = painterResource(id = R.drawable.klix_logo),
+                contentDescription = "Klix AI",
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "What shall we do?",
+                style = KlixTypography.sheetHeader.copy(
+                    fontSize = 26.sp,
+                    lineHeight = 32.sp,
+                    letterSpacing = (-0.4).sp
+                ),
+                fontWeight = FontWeight.Bold,
+                color = KlixInkPrimary,
+                textAlign = TextAlign.Center
+            )
 
-                // Row 2: Two side-by-side file mention pills
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // File 1: palindrome.py
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(CircleShape)
-                            .background(KlixSurfaceCardItem)
-                            .border(1.dp, KlixBorderHairline, CircleShape)
-                            .clickable { onSelectSuggestion("Explain palindrome.py") }
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_logo_python),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = if (availableFiles.any { it.fileName.endsWith(".py") }) {
-                                    availableFiles.first { it.fileName.endsWith(".py") }.fileName
-                                } else "palindrome.py",
-                                style = KlixTypography.codePill,
-                                color = KlixInkPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.weight(0.45f))
 
-                    // File 2: MainActivity.kt
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(CircleShape)
-                            .background(KlixSurfaceCardItem)
-                            .border(1.dp, KlixBorderHairline, CircleShape)
-                            .clickable { onSelectSuggestion("Inspect MainActivity.kt") }
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_logo_kotlin),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = if (availableFiles.any { it.fileName.endsWith(".kt") }) {
-                                    availableFiles.first { it.fileName.endsWith(".kt") }.fileName
-                                } else "MainActivity.kt",
-                                style = KlixTypography.codePill,
-                                color = KlixInkPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Card 2: What shall we do?
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(KlixSurfaceBentoGroup)
-                .border(1.dp, KlixBorderHairline, RoundedCornerShape(22.dp))
-                .padding(16.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "What shall we do?",
-                    style = KlixTypography.sectionHeader,
-                    color = KlixInkPrimary
-                )
-
-                val actionItems = listOf(
-                    Triple(R.drawable.ic_icon_layers, "Summarize workspace architecture", "Summarize workspace architecture"),
-                    Triple(R.drawable.ic_icon_search_code, "Find all TODOs & unfinished items", "Find all TODOs & unfinished items"),
-                    Triple(R.drawable.ic_icon_test_tube, "Write unit tests for palindrome.py", "Write unit tests for palindrome.py"),
-                    Triple(R.drawable.ic_icon_shield_check, "Check for crashes or edge cases", "Check for crashes or edge cases")
-                )
-
+            // Clean borderless icon + prompt rows inspired by Gemini's starter prompts
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 actionItems.forEach { (iconRes, label, prompt) ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(46.dp)
-                            .clip(RoundedCornerShape(23.dp))
-                            .background(KlixSurfaceCardItem)
-                            .border(1.dp, KlixBorderHairline, RoundedCornerShape(23.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .pressEffect(0.97f)
                             .clickable { onSelectSuggestion(prompt) }
-                            .pressEffect(0.96f)
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Image(
+                        Icon(
                             painter = painterResource(id = iconRes),
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            tint = KlixInkSecondary,
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
                             text = label,
-                            style = KlixTypography.bodyPrimary,
+                            style = KlixTypography.bodyPrimary.copy(
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
                             color = KlixInkPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1595,6 +1641,8 @@ private fun EmptyAgentState(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.weight(1f))
         }
     }
 }

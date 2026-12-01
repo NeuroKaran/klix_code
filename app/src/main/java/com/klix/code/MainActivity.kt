@@ -1421,6 +1421,7 @@ class MainActivity : ComponentActivity() {
                         sheetState = agentSheetState,
                         containerColor = DarkBg,
                         dragHandle = null,
+                        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
                         modifier = Modifier.fillMaxSize()
                     ) {
                         AgentChatPanel(
