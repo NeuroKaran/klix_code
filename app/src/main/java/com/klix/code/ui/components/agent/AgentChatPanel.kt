@@ -382,6 +382,10 @@ fun AgentChatPanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box {
+                    val activeModelDisplayName = modelsForActiveProvider
+                        .find { it.id == settings.activeModel }
+                        ?.displayName
+                        ?: settings.activeModel.substringAfterLast('/')
                     Row(
                         modifier = Modifier
                             .widthIn(max = 200.dp)
@@ -395,10 +399,9 @@ fun AgentChatPanel(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = settings.activeModel.substringAfterLast('/'),
-                            fontSize = 10.sp,
+                            text = activeModelDisplayName,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            fontFamily = FontFamily.Monospace,
                             color = CyanBrandColor,
                             maxLines = 1,
                             softWrap = false,
@@ -438,6 +441,7 @@ fun AgentChatPanel(
 
                         modelsForActiveProvider.forEach { model ->
                             val isSelected = model.id == settings.activeModel
+                            val shortId = model.id.substringAfterLast('/')
                             DropdownMenuItem(
                                 text = {
                                     Row(
@@ -447,20 +451,18 @@ fun AgentChatPanel(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = model.id.substringAfterLast('/'),
-                                                fontSize = 12.sp,
-                                                fontFamily = FontFamily.Monospace,
+                                                text = model.displayName,
+                                                fontSize = 13.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (isSelected) CyanBrandColor else KlixInkPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                            if (model.displayName.isNotBlank() &&
-                                                !model.displayName.equals(model.id.substringAfterLast('/'), ignoreCase = true)
-                                            ) {
+                                            if (!model.displayName.equals(shortId, ignoreCase = true)) {
                                                 Text(
-                                                    text = model.displayName,
+                                                    text = shortId,
                                                     fontSize = 10.sp,
+                                                    fontFamily = FontFamily.Monospace,
                                                     color = TextMuted,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
