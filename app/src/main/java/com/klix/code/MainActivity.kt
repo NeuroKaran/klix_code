@@ -1523,6 +1523,7 @@ class MainActivity : ComponentActivity() {
                         sheetState = terminalSheetState,
                         containerColor = DarkBg,
                         dragHandle = null,
+                        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
                         modifier = Modifier.fillMaxSize()
                     ) {
                         TerminalView(
