@@ -1,9 +1,9 @@
 {
-  "versionCode": 25,
-  "versionName": "0.6.0",
+  "versionCode": 26,
+  "versionName": "0.6.1",
   "minSupportedVersionCode": 1,
-  "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.0.apk",
-  "releaseNotes": "• Lean 27.5 MB ARM64 Phone Build + On-Demand Runtimes: Ships built-in with Python 3.12, Dash, and the native C++ PTY bridge; Node.js (30.5 MB) and C/C++ Clang/LLVM (71.2 MB) download on-demand with SHA-256 verification and live Bento download cards\n• Daily Coding Challenges & Streaks: Added interactive Home Daily Challenges folder card (Two-Sum, Palindrome Check, FizzBuzz), automated on-device test evaluation, difficulty points, and updated streak pill UI\n• Redesigned Bento Settings Hub: Dedicated expandable panels for AI & Models, Local Sandbox, Appearance, and Onboarding Flow\n• Execution & 16 KB Hardening: Added /system/bin/linker64 execution for compiled C/C++ and on-demand runtimes with 16 KB ELF page-alignment verification",
-  "releaseDate": "2026-11-28",
+  "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.1.apk",
+  "releaseNotes": "• Duel Arena (Beta) & Wi-Fi Hotspot LAN Multiplayer: Added the Home Duel Bento card (BETA) and Arena screen with live games, local LAN multiplayer, and unmocked rankings\n• Streamlined Klix AI Chat & Multi-Line Composer: Expanding composer with animated '+' menu for '/' and '@', inline model display names, and edge-to-edge gradients\n• Edge-to-Edge UI & Settings Profile: Full-screen edge-to-edge rendering across Activity, Terminal, and Settings dialogs plus Settings Profile\n• Lean 27.7 MB ARM64 Build + On-Demand Runtimes: Built-in Python 3.12, Dash, and native C++ PTY bridge with on-demand Node.js & Clang/LLVM",
+  "releaseDate": "2026-12-02",
   "forceUpdate": false
 }
