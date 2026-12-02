@@ -647,11 +647,7 @@ private fun ArenaChallengeCard(
     onClick: () -> Unit
 ) {
     val cardBg = if (isDark) Color(0xFF161D2E) else Color.White
-    val iconBoxBg = when (challengeType) {
-        ArenaChallengeType.CODING_SPRINT -> if (isDark) Color(0xFFC8F3DC) else Color(0xFFD5F7E6)
-        ArenaChallengeType.BLOCK_MEMORY -> if (isDark) Color(0xFFCFE3FD) else Color(0xFFDCEBFE)
-        ArenaChallengeType.SCHULTE_TABLE -> if (isDark) Color(0xFFC8F3DC) else Color(0xFFD5F7E6)
-    }
+    val iconBoxBg = if (isDark) Color(0xFFCFE3FD) else Color(0xFFDCEBFE)
     val (badgeBg, badgeFg) = when (challengeType) {
         ArenaChallengeType.CODING_SPRINT -> if (isDark) {
             Color(0xFF263513) to Color(0xFFD5FB66)
