@@ -159,6 +159,7 @@ import com.klix.code.ui.components.challenges.ArenaScreen
 import com.klix.code.ui.components.challenges.ChallengeSolvedDialog
 import com.klix.code.ui.components.challenges.ChallengeTrackerEditorCard
 import com.klix.code.ui.components.challenges.DailyChallengesCarouselScreen
+import com.klix.code.ui.viewmodel.ArenaViewModel
 import com.klix.code.ui.viewmodel.ChallengeViewModel
 import com.klix.code.ui.viewmodel.EditorViewModel
 import com.klix.code.ui.viewmodel.UpdateViewModel
@@ -202,6 +203,7 @@ class MainActivity : ComponentActivity() {
     private val terminalViewModel: TerminalViewModel by viewModels()
     private val updateViewModel: UpdateViewModel by viewModels()
     private val challengeViewModel: ChallengeViewModel by viewModels()
+    private val arenaViewModel: ArenaViewModel by viewModels()
 
     private var pendingWidgetAction by mutableStateOf<String?>(null)
     private var pendingProjectToOpen by mutableStateOf<Pair<Uri, String>?>(null)
@@ -355,6 +357,9 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(prefs.getBoolean("onboarding_completed", false))
                 }
                 var userName by remember { mutableStateOf(prefs.getString("user_name", "") ?: "") }
+                var userBio by remember { mutableStateOf(prefs.getString("user_bio", "") ?: "") }
+                var preferredLanguage by remember { mutableStateOf(prefs.getString("preferred_language", "Python") ?: "Python") }
+                val arenaUiState by arenaViewModel.uiState.collectAsState()
 
                 val streakState by StreakManager.streakState.collectAsState()
                 var showDailyStreakDialog by rememberSaveable { mutableStateOf(false) }
@@ -1294,6 +1299,7 @@ class MainActivity : ComponentActivity() {
                                     onUpdateUserName = { newName ->
                                         userName = newName
                                         prefs.edit().putString("user_name", newName).apply()
+                                        arenaViewModel.syncUserNameFromPrefs(newName)
                                     },
                                     currentWorkspaceName = activeWorkspace?.name ?: currentProject?.name ?: "Default Workspace",
                                     activeWorkspace = activeWorkspace,
@@ -1505,6 +1511,9 @@ class MainActivity : ComponentActivity() {
                 if (isAgentSettingsOpen) {
                     val availableModels by agentViewModel.availableModels.collectAsState()
                     val isFetchingModels by agentViewModel.isFetchingModels.collectAsState()
+                    LaunchedEffect(Unit) {
+                        arenaViewModel.refreshNetworkStatus()
+                    }
                     AgentSettingsDialog(
                         currentSettings = agentSettings,
                         availableModels = availableModels,
@@ -1520,6 +1529,23 @@ class MainActivity : ComponentActivity() {
                         },
                         onReplayOnboarding = {
                             isOnboardingCompleted = false
+                        },
+                        userName = userName,
+                        userBio = userBio,
+                        preferredLanguage = preferredLanguage,
+                        arenaUiState = arenaUiState,
+                        streakCount = streakState.streakCount,
+                        totalMonthRuns = streakState.totalMonthRuns,
+                        onSaveProfile = { newName, newBio, newLang ->
+                            userName = newName
+                            userBio = newBio
+                            preferredLanguage = newLang
+                            prefs.edit()
+                                .putString("user_name", newName)
+                                .putString("user_bio", newBio)
+                                .putString("preferred_language", newLang)
+                                .apply()
+                            arenaViewModel.syncUserNameFromPrefs(newName)
                         },
                         onDismiss = { agentViewModel.toggleSettings() }
                     )
@@ -1665,11 +1691,11 @@ class MainActivity : ComponentActivity() {
                     exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180))
                 ) {
                     ArenaScreen(
-                        onClose = { isArenaOpen = false },
-                        onLaunchCodingSprint = {
-                            isArenaOpen = false
-                            isDailyChallengesOpen = true
-                        }
+                        viewModel = arenaViewModel,
+                        workspaceDir = activeWorkspaceDir,
+                        sandboxWorkingDir = activeWorkspace?.relativePath ?: "/workspaces/default",
+                        onOpenSandboxSetup = { terminalViewModel.openSetupDialog() },
+                        onClose = { isArenaOpen = false }
                     )
                 }
 

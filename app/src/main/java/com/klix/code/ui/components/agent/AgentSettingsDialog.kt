@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
@@ -101,8 +102,10 @@ import com.klix.code.data.agent.model.DiscoveredModel
 import com.klix.code.data.agent.model.ModelDiscoveryRepository
 import com.klix.code.data.agent.model.ModelProvider
 import com.klix.code.data.agent.model.ProviderSettings
+import com.klix.code.data.arena.SchulteTableEngine
 import com.klix.code.data.sandbox.SandboxManager
 import com.klix.code.data.sandbox.SandboxStatus
+import com.klix.code.ui.viewmodel.ArenaUiState
 import com.klix.code.ui.components.KlixFullScreenDialog
 import com.klix.code.ui.components.KlixPeekingMascotScaffold
 import com.klix.code.ui.components.KlixPrimaryPillButton
@@ -130,13 +133,15 @@ enum class OpenRouterModelFilter {
 
 private enum class SettingsDestination {
     HUB,
+    PROFILE,
     AI_MODELS,
     LOCAL_SANDBOX
 }
 
 /**
  * Settings Modal / Screen with Bento Hub & Dedicated Expandable Panels:
- * - Hub: AI & Models, Local Sandbox, Appearance (with floating theme popover), Onboarding Flow
+ * - Hub: Profile, AI & Models, Local Sandbox, Appearance (with floating theme popover), Onboarding Flow
+ * - Profile Panel: Username, Bio, Preferred Language, Streak & Arena Stats, Network Info
  * - AI & Models Panel: 2x2 Provider Grid, masked API key bar + inline editor, Model search & list
  * - Local Sandbox Panel: Alpine Linux status card, 2x2 Toolchain Grid, Custom apk bar, Download All
  */
@@ -152,6 +157,13 @@ fun AgentSettingsDialog(
     sandboxManager: SandboxManager? = null,
     onRunCommandInTerminal: ((String) -> Unit)? = null,
     onReplayOnboarding: (() -> Unit)? = null,
+    userName: String = "",
+    userBio: String = "",
+    preferredLanguage: String = "Python",
+    arenaUiState: ArenaUiState? = null,
+    streakCount: Int = 0,
+    totalMonthRuns: Int = 0,
+    onSaveProfile: ((name: String, bio: String, preferredLanguage: String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -160,6 +172,10 @@ fun AgentSettingsDialog(
 
     var destination by remember { mutableStateOf(SettingsDestination.HUB) }
     var isAppearanceMenuExpanded by remember { mutableStateOf(false) }
+
+    var profileNameInput by remember(userName) { mutableStateOf(userName) }
+    var profileBioInput by remember(userBio) { mutableStateOf(userBio) }
+    var profileLanguageInput by remember(preferredLanguage) { mutableStateOf(preferredLanguage.ifBlank { "Python" }) }
 
     var selectedProvider by remember { mutableStateOf(currentSettings.activeProvider) }
     var selectedModel by remember { mutableStateOf(currentSettings.activeModel) }
@@ -267,6 +283,8 @@ fun AgentSettingsDialog(
                         val sandboxStatus = sandboxManager?.status?.collectAsState()?.value
 
                         SettingsHubPanel(
+                            profileName = profileNameInput,
+                            arenaPoints = arenaUiState?.rankings?.stats?.totalArenaPoints ?: 0,
                             selectedProvider = selectedProvider,
                             selectedModel = selectedModel,
                             activeProviderHasKey = activeHasKey,
@@ -278,6 +296,9 @@ fun AgentSettingsDialog(
                             onSelectThemeMode = { mode ->
                                 ThemeManager.setThemeMode(context, mode)
                                 isAppearanceMenuExpanded = false
+                            },
+                            onOpenProfile = {
+                                destination = SettingsDestination.PROFILE
                             },
                             onOpenAiModels = {
                                 isEditingApiKey = false
@@ -297,6 +318,30 @@ fun AgentSettingsDialog(
                                 onDismiss()
                             },
                             isDark = isDark
+                        )
+                    }
+
+                    SettingsDestination.PROFILE -> {
+                        ProfileSettingsPanel(
+                            nameInput = profileNameInput,
+                            bioInput = profileBioInput,
+                            preferredLanguage = profileLanguageInput,
+                            arenaUiState = arenaUiState,
+                            streakCount = streakCount,
+                            totalMonthRuns = totalMonthRuns,
+                            onNameChange = { if (it.length <= 24) profileNameInput = it },
+                            onBioChange = { if (it.length <= 80) profileBioInput = it },
+                            onLanguageSelect = { profileLanguageInput = it },
+                            onBack = { destination = SettingsDestination.HUB },
+                            onSaveAndBack = {
+                                val cleanName = profileNameInput.trim()
+                                val cleanBio = profileBioInput.trim()
+                                profileNameInput = cleanName
+                                profileBioInput = cleanBio
+                                onSaveProfile?.invoke(cleanName, cleanBio, profileLanguageInput)
+                                Toast.makeText(context, "Profile saved", Toast.LENGTH_SHORT).show()
+                                destination = SettingsDestination.HUB
+                            }
                         )
                     }
 
@@ -369,6 +414,8 @@ fun AgentSettingsDialog(
 
 @Composable
 private fun SettingsHubPanel(
+    profileName: String,
+    arenaPoints: Int,
     selectedProvider: ModelProvider,
     selectedModel: String,
     activeProviderHasKey: Boolean,
@@ -378,6 +425,7 @@ private fun SettingsHubPanel(
     isAppearanceMenuExpanded: Boolean,
     onAppearanceMenuExpandedChange: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
+    onOpenProfile: () -> Unit,
     onOpenAiModels: () -> Unit,
     onOpenLocalSandbox: () -> Unit,
     onReplayOnboarding: (() -> Unit)?,
@@ -394,7 +442,32 @@ private fun SettingsHubPanel(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Tile 1: AI & Models
+            // Tile 1: Profile
+            val hasProfileName = profileName.isNotBlank()
+            SettingsBentoTile(
+                title = "Profile",
+                subtitle = if (hasProfileName) {
+                    "$profileName • $arenaPoints Arena pts"
+                } else {
+                    "Set username & developer details"
+                },
+                badgeText = if (hasProfileName) "Active" else "Setup",
+                badgeIsPositive = hasProfileName,
+                badgePositiveBg = if (isDark) Color(0xFF1E2C4A) else Color(0xFFE0E7FF),
+                badgePositiveText = if (isDark) Color(0xFF93C5FD) else Color(0xFF1E40AF),
+                iconContainerColor = if (isDark) Color(0xFF1E2C4A) else Color(0xFFE0E7FF),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = null,
+                        tint = if (isDark) Color(0xFF93C5FD) else Color(0xFF1E40AF),
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                onClick = onOpenProfile
+            )
+
+            // Tile 2: AI & Models
             val aiStatusLabel = AgentSettingsUiHelper.getProviderStatusLabel(
                 hasKey = activeProviderHasKey,
                 isSelected = true
@@ -1707,6 +1780,257 @@ private fun LocalSandboxSettingsPanel(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+}
+
+@Composable
+private fun ProfileSettingsPanel(
+    nameInput: String,
+    bioInput: String,
+    preferredLanguage: String,
+    arenaUiState: ArenaUiState?,
+    streakCount: Int,
+    totalMonthRuns: Int,
+    onNameChange: (String) -> Unit,
+    onBioChange: (String) -> Unit,
+    onLanguageSelect: (String) -> Unit,
+    onBack: () -> Unit,
+    onSaveAndBack: () -> Unit
+) {
+    val isDark = LocalIsDarkTheme.current
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val stats = arenaUiState?.rankings?.stats
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        SubPanelHeader(
+            title = "Profile",
+            badgeText = if (nameInput.isNotBlank()) "Saved" else "Guest",
+            badgeIsPositive = nameInput.isNotBlank(),
+            onBack = onBack
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Identity Editor Bento Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(KlixSurfaceCardItem)
+                    .border(1.dp, KlixBorderHairline, RoundedCornerShape(22.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SectionLabel(text = "Username & Bio")
+
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = onNameChange,
+                    label = { Text("Username", fontSize = 12.sp) },
+                    placeholder = { Text("Shown on Home & Arena scoreboard", color = KlixInkSecondary) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = if (isDark) Color(0xFFD5FB66) else Color(0xFF0C0D14),
+                        unfocusedBorderColor = KlixBorderHairline,
+                        focusedTextColor = KlixInkPrimary,
+                        unfocusedTextColor = KlixInkPrimary,
+                        cursorColor = if (isDark) Color(0xFFD5FB66) else Color(0xFF0C0D14)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = bioInput,
+                    onValueChange = onBioChange,
+                    label = { Text("Bio / Tagline", fontSize = 12.sp) },
+                    placeholder = { Text("e.g. Python & mobile algorithms", color = KlixInkSecondary) },
+                    maxLines = 2,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = if (isDark) Color(0xFFD5FB66) else Color(0xFF0C0D14),
+                        unfocusedBorderColor = KlixBorderHairline,
+                        focusedTextColor = KlixInkPrimary,
+                        unfocusedTextColor = KlixInkPrimary,
+                        cursorColor = if (isDark) Color(0xFFD5FB66) else Color(0xFF0C0D14)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                SectionLabel(text = "Preferred Language")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("Python", "JavaScript", "C++", "Kotlin").forEach { lang ->
+                        val selected = preferredLanguage.equals(lang, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) Color(0xFFD5FB66)
+                                    else KlixSurfaceBentoGroup
+                                )
+                                .clickable { onLanguageSelect(lang) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = lang,
+                                style = KlixTypography.caption.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
+                                color = if (selected) Color(0xFF0C0D14) else KlixInkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Coding & Arena Summary Bento Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(KlixSurfaceCardItem)
+                    .border(1.dp, KlixBorderHairline, RoundedCornerShape(22.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SectionLabel(text = "Activity & Arena Stats")
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ProfileStatTile(
+                        label = "Daily Streak",
+                        value = "$streakCount d",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProfileStatTile(
+                        label = "Month Runs",
+                        value = "$totalMonthRuns",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProfileStatTile(
+                        label = "Arena Pts",
+                        value = "${stats?.totalArenaPoints ?: 0}",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ProfileStatTile(
+                        label = "LAN Wins",
+                        value = "${stats?.matchesWon ?: 0}/${stats?.matchesPlayed ?: 0}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProfileStatTile(
+                        label = "Schulte 5×5",
+                        value = stats?.bestSchulteTimeMs?.let { SchulteTableEngine.formatDurationSeconds(it) } ?: "—",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProfileStatTile(
+                        label = "Sprints",
+                        value = "${stats?.codingSprintsSolved ?: 0}",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Network & Player ID Info Card
+            if (arenaUiState != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(KlixSurfaceBentoGroup)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SectionLabel(text = "Device & Local Network")
+                    Text(
+                        text = arenaUiState.networkStatus.interfaceHint,
+                        style = KlixTypography.bodyPrimary.copy(fontSize = 13.sp),
+                        color = KlixInkPrimary
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val pid = arenaUiState.localPlayerId
+                                if (pid.isNotBlank()) {
+                                    clipboard.setText(AnnotatedString(pid))
+                                    Toast.makeText(context, "Copied Player ID", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Player ID: ${arenaUiState.localPlayerId.take(12)}...",
+                            style = KlixTypography.codePill.copy(fontSize = 11.5.sp),
+                            color = KlixInkSecondary
+                        )
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy Player ID",
+                            tint = KlixInkSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        KlixPrimaryPillButton(
+            text = "Save Profile",
+            onClick = onSaveAndBack,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun ProfileStatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(KlixSurfaceBentoGroup)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            style = KlixTypography.caption.copy(fontSize = 10.sp),
+            color = KlixInkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = KlixTypography.cardTitle.copy(fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold),
+            color = KlixInkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
