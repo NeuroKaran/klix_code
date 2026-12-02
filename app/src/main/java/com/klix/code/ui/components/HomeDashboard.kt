@@ -68,6 +68,7 @@ import com.klix.code.data.stats.DayActivity
 import com.klix.code.data.stats.StreakManager
 import com.klix.code.data.workspace.SandboxWorkspace
 import com.klix.code.ui.components.challenges.DailyChallengesFolderCard
+import com.klix.code.ui.components.challenges.DuelBentoCard
 import com.klix.code.ui.components.glass.pressEffect
 import com.klix.code.ui.components.workspace.CreateWorkspaceDialog
 import com.klix.code.ui.theme.AccentError
@@ -140,6 +141,7 @@ fun HomeDashboard(
     challenges: List<CodingChallenge> = ChallengeCatalog.dailyChallenges,
     challengeProfile: ChallengeProfileState = ChallengeProfileState(),
     onOpenDailyChallenges: () -> Unit = {},
+    onOpenDuel: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -420,6 +422,13 @@ fun HomeDashboard(
                     challenges = challenges,
                     profileState = challengeProfile,
                     onClick = onOpenDailyChallenges
+                )
+            }
+
+            // 2b. 1v1 Coding Duel Bento Card
+            item {
+                DuelBentoCard(
+                    onClick = onOpenDuel
                 )
             }
 

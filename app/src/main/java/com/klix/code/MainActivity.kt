@@ -1319,7 +1319,14 @@ class MainActivity : ComponentActivity() {
                                     totalMonthRuns = streakState.totalMonthRuns,
                                     challenges = challengeProfile.challenges,
                                     challengeProfile = challengeProfile,
-                                    onOpenDailyChallenges = { isDailyChallengesOpen = true }
+                                    onOpenDailyChallenges = { isDailyChallengesOpen = true },
+                                    onOpenDuel = {
+                                        Toast.makeText(
+                                            applicationContext,
+                                            "1v1 Coding Duel coming soon",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 )
                             }
                         }
