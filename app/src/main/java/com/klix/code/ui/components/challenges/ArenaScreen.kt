@@ -434,7 +434,7 @@ private fun ArenaLiveScoreboardCard(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(end = 18.dp)
-                .offset(y = (-36).dp)
+                .offset(y = (-34).dp)
                 .zIndex(0f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy((-6).dp)

@@ -2,6 +2,12 @@ package com.klix.code.ui.components
 
 import android.app.Activity
 import android.content.ContextWrapper
+import android.os.Build
+import android.view.ViewGroup
+import android.view.WindowManager
+import androidx.activity.ComponentDialog
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -40,8 +46,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCompositionContext
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,15 +61,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import com.klix.code.R
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.findViewTreeViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.findViewTreeSavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.klix.code.ui.components.glass.pressEffect
 import com.klix.code.ui.theme.KlixBgRootGradient
 import com.klix.code.ui.theme.KlixBorderHairline
@@ -70,6 +90,87 @@ import com.klix.code.ui.theme.KlixSurfaceSheet
 import com.klix.code.ui.theme.KlixTypography
 import com.klix.code.ui.theme.LocalIsDarkTheme
 import com.klix.code.ui.theme.PlusJakartaSans
+
+/**
+ * Full-screen edge-to-edge dialog using a non-floating window theme so content
+ * extends behind the status bar, display cutout, and navigation bar.
+ */
+@Composable
+fun KlixFullScreenDialog(
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    val parentView = LocalView.current
+    val composition = rememberCompositionContext()
+    val isDark = LocalIsDarkTheme.current
+    val currentContent by rememberUpdatedState(content)
+    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
+
+    val dialog = remember(context, parentView) {
+        ComponentDialog(context, R.style.Theme_KlixCode_FullScreenDialog).apply {
+            val dialogOwner = this
+            setCancelable(true)
+            setCanceledOnTouchOutside(false)
+            onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    currentOnDismiss()
+                }
+            })
+            val composeView = ComposeView(context).apply {
+                setParentCompositionContext(composition)
+                setViewTreeLifecycleOwner(parentView.findViewTreeLifecycleOwner())
+                setViewTreeViewModelStoreOwner(parentView.findViewTreeViewModelStoreOwner())
+                setViewTreeSavedStateRegistryOwner(parentView.findViewTreeSavedStateRegistryOwner())
+                setContent {
+                    CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides dialogOwner) {
+                        currentContent()
+                    }
+                }
+            }
+            setContentView(composeView)
+            window?.let { win ->
+                win.setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                WindowCompat.setDecorFitsSystemWindows(win, false)
+                @Suppress("DEPRECATION")
+                win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    win.attributes = win.attributes.apply {
+                        layoutInDisplayCutoutMode =
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                            } else {
+                                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                            }
+                    }
+                }
+            }
+        }
+    }
+
+    SideEffect {
+        dialog.window?.let { win ->
+            @Suppress("DEPRECATION")
+            win.statusBarColor = android.graphics.Color.TRANSPARENT
+            @Suppress("DEPRECATION")
+            win.navigationBarColor = android.graphics.Color.TRANSPARENT
+            WindowCompat.getInsetsController(win, win.decorView).apply {
+                isAppearanceLightStatusBars = !isDark
+                isAppearanceLightNavigationBars = !isDark
+            }
+        }
+    }
+
+    DisposableEffect(dialog) {
+        dialog.show()
+        onDispose {
+            dialog.dismiss()
+        }
+    }
+}
 
 /**
  * 1. KlixPeekingMascotScaffold

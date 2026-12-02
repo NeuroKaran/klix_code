@@ -96,8 +96,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.klix.code.R
 import com.klix.code.data.agent.model.DiscoveredModel
 import com.klix.code.data.agent.model.ModelDiscoveryRepository
@@ -105,6 +103,7 @@ import com.klix.code.data.agent.model.ModelProvider
 import com.klix.code.data.agent.model.ProviderSettings
 import com.klix.code.data.sandbox.SandboxManager
 import com.klix.code.data.sandbox.SandboxStatus
+import com.klix.code.ui.components.KlixFullScreenDialog
 import com.klix.code.ui.components.KlixPeekingMascotScaffold
 import com.klix.code.ui.components.KlixPrimaryPillButton
 import com.klix.code.ui.components.glass.pressEffect
@@ -213,17 +212,14 @@ fun AgentSettingsDialog(
         onSaveSettings(updated)
     }
 
-    Dialog(
+    KlixFullScreenDialog(
         onDismissRequest = {
             if (destination != SettingsDestination.HUB) {
                 destination = SettingsDestination.HUB
             } else {
                 onDismiss()
             }
-        },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false
-        )
+        }
     ) {
         BackHandler(enabled = destination != SettingsDestination.HUB) {
             destination = SettingsDestination.HUB
