@@ -113,7 +113,7 @@ fun DuelBentoCard(
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "1v1",
+                        text = "BETA",
                         style = KlixTypography.caption.copy(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
