@@ -68,8 +68,6 @@ fun KlixTheme(
                 val insetsController = WindowCompat.getInsetsController(window, view)
                 insetsController.isAppearanceLightStatusBars = !isDark
                 insetsController.isAppearanceLightNavigationBars = !isDark
-                window.statusBarColor = klixColors.background.toArgb()
-                window.navigationBarColor = klixColors.background.toArgb()
             }
         }
     }

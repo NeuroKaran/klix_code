@@ -1,6 +1,7 @@
 package com.klix.code.ui.components.agent
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -97,6 +98,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,7 +108,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import com.klix.code.R
 import com.klix.code.ui.theme.HeroCardBgColor
@@ -1088,23 +1092,79 @@ fun AgentChatPanel(
         }
 
         // Bottom Floating Pill Composer Dock
+        var isComposerExpanded by remember { mutableStateOf(false) }
+        var composerWidthPx by remember { mutableIntStateOf(0) }
+        val density = LocalDensity.current
+
+        LaunchedEffect(promptInput.text) {
+            if (promptInput.text.isEmpty()) {
+                isComposerExpanded = false
+            } else if (promptInput.text.contains('\n')) {
+                isComposerExpanded = true
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .heightIn(min = 56.dp)
+                    .animateContentSize(animationSpec = tween(durationMillis = 180))
                     .clip(RoundedCornerShape(28.dp))
                     .background(KlixSurfaceCardItem)
                     .border(1.dp, KlixBorderHairline, RoundedCornerShape(28.dp))
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = 8.dp, vertical = 9.dp)
+                    .onSizeChanged { composerWidthPx = it.width }
             ) {
+                BasicTextField(
+                    value = promptInput,
+                    onValueChange = { promptInput = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(if (isComposerExpanded) Alignment.TopStart else Alignment.CenterStart)
+                        .padding(
+                            start = if (isComposerExpanded) 10.dp else 44.dp,
+                            end = if (isComposerExpanded) 10.dp else 46.dp,
+                            top = if (isComposerExpanded) 6.dp else 0.dp,
+                            bottom = if (isComposerExpanded) 48.dp else 0.dp
+                        ),
+                    singleLine = false,
+                    maxLines = 6,
+                    textStyle = KlixTypography.bodyPrimary.copy(color = KlixInkPrimary),
+                    cursorBrush = SolidColor(if (isDark) Color(0xFFD5FB66) else Color(0xFF0C0D14)),
+                    onTextLayout = { result ->
+                        if (!isComposerExpanded && (result.lineCount > 1 || promptInput.text.contains('\n'))) {
+                            isComposerExpanded = true
+                        } else if (isComposerExpanded && result.lineCount == 1 && !promptInput.text.contains('\n')) {
+                            val singleLineMaxWidth = (composerWidthPx - with(density) { (44.dp + 46.dp).toPx() }).coerceAtLeast(0f)
+                            if (result.getLineRight(0) <= singleLineMaxWidth - with(density) { 12.dp.toPx() }) {
+                                isComposerExpanded = false
+                            }
+                        }
+                    },
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (promptInput.text.isEmpty()) {
+                                Text(
+                                    text = "Ask Klix or type / ...",
+                                    style = KlixTypography.bodyPrimary,
+                                    color = KlixInkSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+
                 // "+" Toggle Button (rotates 45° into "×" when Slash/Tag menu is visible)
                 val plusIconRotation by animateFloatAsState(
                     targetValue = if (showComposerMenu) 45f else 0f,
@@ -1113,6 +1173,8 @@ fun AgentChatPanel(
                 )
                 Box(
                     modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(bottom = 1.dp)
                         .size(36.dp)
                         .clip(CircleShape)
                         .background(
@@ -1136,37 +1198,11 @@ fun AgentChatPanel(
                     )
                 }
 
-                BasicTextField(
-                    value = promptInput,
-                    onValueChange = { promptInput = it },
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 6.dp),
-                    singleLine = true,
-                    textStyle = KlixTypography.bodyPrimary.copy(color = KlixInkPrimary),
-                    cursorBrush = SolidColor(if (isDark) Color(0xFFD5FB66) else Color(0xFF0C0D14)),
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            if (promptInput.text.isEmpty()) {
-                                Text(
-                                    text = "Ask Klix or type / ...",
-                                    style = KlixTypography.bodyPrimary,
-                                    color = KlixInkSecondary,
-                                    maxLines = 1
-                                )
-                            }
-                            innerTextField()
-                        }
-                    }
-                )
-
                 val isRunning = status == HarnessStatus.THINKING || status == HarnessStatus.EXECUTING_TOOL
                 if (isRunning) {
                     Box(
                         modifier = Modifier
+                            .align(Alignment.BottomEnd)
                             .size(38.dp)
                             .clip(CircleShape)
                             .background(AccentError)
@@ -1185,6 +1221,7 @@ fun AgentChatPanel(
                     val hasInput = promptInput.text.isNotBlank()
                     Box(
                         modifier = Modifier
+                            .align(Alignment.BottomEnd)
                             .size(38.dp)
                             .clip(CircleShape)
                             .background(if (isDark) Color(0xFFD5FB66) else Color(0xFF0C0D14))

@@ -153,6 +153,7 @@ import com.klix.code.ui.theme.TextMuted
 import com.klix.code.ui.theme.TextPrimary
 import com.klix.code.ui.theme.TextSecondary
 import com.klix.code.data.model.FileNode
+import com.klix.code.ui.components.challenges.ArenaScreen
 import com.klix.code.ui.components.challenges.ChallengeSolvedDialog
 import com.klix.code.ui.components.challenges.ChallengeTrackerEditorCard
 import com.klix.code.ui.components.challenges.DailyChallengesCarouselScreen
@@ -285,6 +286,7 @@ class MainActivity : ComponentActivity() {
                 var isAgentPanelOpen by remember { mutableStateOf(false) }
                 var isTerminalOpen by remember { mutableStateOf(false) }
                 var isDailyChallengesOpen by rememberSaveable { mutableStateOf(false) }
+                var isArenaOpen by rememberSaveable { mutableStateOf(false) }
                 var isOverflowMenuExpanded by rememberSaveable { mutableStateOf(false) }
                 var pendingUnsavedTabToClose by remember { mutableStateOf<EditorTab?>(null) }
 
@@ -443,6 +445,7 @@ class MainActivity : ComponentActivity() {
                     showRecentProjectsDialog ||
                     showDailyStreakDialog ||
                     isDailyChallengesOpen ||
+                    isArenaOpen ||
                     showSandboxWarningDialog ||
                     showSandboxSetup ||
                     isSlashCommandManagerOpen ||
@@ -473,6 +476,9 @@ class MainActivity : ComponentActivity() {
                         }
                         isDailyChallengesOpen -> {
                             isDailyChallengesOpen = false
+                        }
+                        isArenaOpen -> {
+                            isArenaOpen = false
                         }
                         showSandboxWarningDialog -> {
                             showSandboxWarningDialog = false
@@ -1314,19 +1320,13 @@ class MainActivity : ComponentActivity() {
                                             NavTab.SETTINGS -> agentViewModel.toggleSettings()
                                         }
                                     },
-                                    isNavDockVisible = !isAgentPanelOpen && !isTerminalOpen && !isAgentSettingsOpen && !showSandboxSetup && !showRecentProjectsDialog && !showDailyStreakDialog && !isDailyChallengesOpen && !isSlashCommandManagerOpen && !showAgentPromptDialog && !showSandboxWarningDialog && activeDiff == null && agentDiffToReview == null && !isUpdateDialogVisible,
+                                    isNavDockVisible = !isAgentPanelOpen && !isTerminalOpen && !isAgentSettingsOpen && !showSandboxSetup && !showRecentProjectsDialog && !showDailyStreakDialog && !isDailyChallengesOpen && !isArenaOpen && !isSlashCommandManagerOpen && !showAgentPromptDialog && !showSandboxWarningDialog && activeDiff == null && agentDiffToReview == null && !isUpdateDialogVisible,
                                     monthActivities = streakState.monthActivities,
                                     totalMonthRuns = streakState.totalMonthRuns,
                                     challenges = challengeProfile.challenges,
                                     challengeProfile = challengeProfile,
                                     onOpenDailyChallenges = { isDailyChallengesOpen = true },
-                                    onOpenDuel = {
-                                        Toast.makeText(
-                                            applicationContext,
-                                            "1v1 Coding Duel coming soon",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
+                                    onOpenDuel = { isArenaOpen = true }
                                 )
                             }
                         }
@@ -1643,6 +1643,21 @@ class MainActivity : ComponentActivity() {
                 if (showDailyStreakDialog) {
                     DailyStreakDialog(
                         onDismiss = { showDailyStreakDialog = false }
+                    )
+                }
+
+                // Arena Screen Overlay
+                AnimatedVisibility(
+                    visible = isArenaOpen,
+                    enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = tween(260, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180))
+                ) {
+                    ArenaScreen(
+                        onClose = { isArenaOpen = false },
+                        onLaunchCodingSprint = {
+                            isArenaOpen = false
+                            isDailyChallengesOpen = true
+                        }
                     )
                 }
 

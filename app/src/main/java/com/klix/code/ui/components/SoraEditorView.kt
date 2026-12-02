@@ -64,7 +64,7 @@ class EditorController {
 
     fun replaceCurrent(replacement: String) {
         try {
-            editor?.searcher?.replaceThis(replacement)
+            editor?.searcher?.replaceCurrentMatch(replacement)
         } catch (_: Exception) {}
     }
 
