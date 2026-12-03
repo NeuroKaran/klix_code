@@ -19,12 +19,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -712,25 +715,10 @@ private fun ArenaLiveScoreboardCard(
                         }
                     }
 
-                    if (uiState.connectionMode == ArenaConnectionMode.SOLO) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (isDark) Color(0xFF1F273B) else Color(0xFFF1F5F9))
-                                .padding(horizontal = 12.dp, vertical = 9.dp)
-                        ) {
-                            Text(
-                                text = "Turn on Mobile Hotspot to Host, or tap Join Hotspot to connect with friends on the same Wi-Fi.",
-                                style = KlixTypography.caption.copy(fontSize = 11.5.sp),
-                                color = KlixInkSecondary
-                            )
-                        }
-                    } else if (uiState.connectionMode == ArenaConnectionMode.CLIENT) {
+                    if (uiState.connectionMode == ArenaConnectionMode.CLIENT) {
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Connected to ${uiState.roomName} • Host launches the next challenge.",
+                            text = "Connected to ${uiState.roomName}",
                             style = KlixTypography.caption.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
                             color = if (isDark) Color(0xFF93C5FD) else Color(0xFF1E40AF)
                         )
@@ -791,7 +779,7 @@ private fun ArenaRankingsContent(
     val stats = rankings.stats
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Real aggregate stats
+        // Core aggregate stats
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -816,55 +804,16 @@ private fun ArenaRankingsContent(
             )
         }
 
-        // Real personal bests per game
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val schulteBestDisplay = bestSchulteRankingsDisplay(stats)
-            RankingStatBox(
-                label = "Schulte Best",
-                value = schulteBestDisplay,
-                bg = tileBg,
-                modifier = Modifier.weight(1f)
-            )
-            RankingStatBox(
-                label = "Memory Best",
-                value = if (stats.bestBlockMemoryLevel > 0) "R${stats.bestBlockMemoryLevel} (${stats.bestBlockMemoryScore})" else "—",
-                bg = tileBg,
-                modifier = Modifier.weight(1f)
-            )
-            RankingStatBox(
-                label = "Sprints",
-                value = "${stats.codingSprintsSolved}",
-                bg = tileBg,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        val schultePerSizeBest = listOf(2, 3, 5).mapNotNull { size ->
-            stats.bestSchulteTimeFor(size)?.let { timeMs ->
-                "${size}×${size}: ${SchulteTableEngine.formatDurationSeconds(timeMs)}"
-            }
-        }
-        if (schultePerSizeBest.size > 1) {
-            Text(
-                text = "Schulte Bests • ${schultePerSizeBest.joinToString("  •  ")}",
-                style = KlixTypography.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                color = KlixInkSecondary
-            )
-        }
-
         if (rankings.peerStandings.isEmpty() && rankings.recentMatches.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(tileBg)
-                    .padding(14.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 Text(
-                    text = "No completed matches yet. Play Solo or duel friends over Wi-Fi Hotspot to build your real Rankings.",
+                    text = "No matches yet.",
                     style = KlixTypography.caption.copy(fontSize = 12.sp),
                     color = KlixInkSecondary
                 )
@@ -877,7 +826,7 @@ private fun ArenaRankingsContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "REAL STANDINGS (${rankings.peerStandings.size})",
+                        text = "STANDINGS",
                         style = KlixTypography.caption.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
                         color = KlixInkSecondary
                     )
@@ -890,7 +839,7 @@ private fun ArenaRankingsContent(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    rankings.peerStandings.take(6).forEachIndexed { idx, peer ->
+                    rankings.peerStandings.take(3).forEachIndexed { idx, peer ->
                         val rowBg = if (peer.isLocalUser) Color(0xFFD5FB66) else tileBg
                         val fg = if (peer.isLocalUser) Color(0xFF0C0D14) else KlixInkPrimary
                         val subFg = if (peer.isLocalUser) Color(0xFF365314) else KlixInkSecondary
@@ -939,8 +888,13 @@ private fun ArenaRankingsContent(
                     color = KlixInkSecondary
                 )
                 val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.US) }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    rankings.recentMatches.take(4).forEach { match ->
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 166.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(rankings.recentMatches, key = { it.matchId }) { match ->
                         val myRow = match.placements.firstOrNull { it.isCurrentUser } ?: match.placements.firstOrNull()
                         Row(
                             modifier = Modifier
@@ -955,7 +909,9 @@ private fun ArenaRankingsContent(
                                 Text(
                                     text = "${match.gameType.title} • ${if (match.isMultiplayer) "#${match.roomCode ?: "LAN"}" else "Solo"}",
                                     style = KlixTypography.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                                    color = KlixInkPrimary
+                                    color = KlixInkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "${myRow?.metricDisplay.orEmpty()} • ${dateFmt.format(Date(match.timestampMs))}",
