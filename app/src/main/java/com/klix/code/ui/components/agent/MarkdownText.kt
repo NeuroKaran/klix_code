@@ -40,10 +40,12 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.klix.code.ui.components.CodeSyntaxHighlighter
 import com.klix.code.ui.theme.AccentPrimary
 import com.klix.code.ui.theme.BricolageGrotesque
 import com.klix.code.ui.theme.JetBrainsMono
 import com.klix.code.ui.theme.LimeDimColor
+import com.klix.code.ui.theme.LocalIsDarkTheme
 import com.klix.code.ui.theme.PlusJakartaSans
 import com.klix.code.ui.theme.DarkBg
 import com.klix.code.ui.theme.DarkBorder
@@ -346,6 +348,10 @@ fun CodeBlockCard(
     var isCopied by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
+    val isDark = LocalIsDarkTheme.current
+    val highlightedCode = remember(code, language, isDark) {
+        CodeSyntaxHighlighter.highlight(code, language, isDark)
+    }
 
     Column(
         modifier = modifier
@@ -419,7 +425,7 @@ fun CodeBlockCard(
                 .padding(10.dp)
         ) {
             Text(
-                text = code,
+                text = highlightedCode,
                 fontSize = 12.sp,
                 fontFamily = JetBrainsMono,
                 color = TextPrimary,

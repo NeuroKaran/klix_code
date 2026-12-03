@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +53,7 @@ import com.klix.code.data.challenges.ChallengeLanguage
 import com.klix.code.data.challenges.ChallengeProfileState
 import com.klix.code.data.challenges.ChallengeProgress
 import com.klix.code.data.challenges.CodingChallenge
+import com.klix.code.ui.components.CodeSyntaxHighlighter
 import com.klix.code.ui.components.glass.pressEffect
 import com.klix.code.ui.theme.KlixBgRootGradient
 import com.klix.code.ui.theme.KlixInkPrimary
@@ -434,6 +436,13 @@ private fun ChallengeSwipeCard(
             }
 
             // Code Preview Block
+            val highlightedPreview = remember(challenge.previewSnippet, challenge.language, isDark) {
+                CodeSyntaxHighlighter.highlight(
+                    code = challenge.previewSnippet,
+                    languageOrExtension = challenge.language.extension,
+                    isDark = isDark
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -442,7 +451,7 @@ private fun ChallengeSwipeCard(
                     .padding(horizontal = 14.dp, vertical = 14.dp)
             ) {
                 Text(
-                    text = challenge.previewSnippet,
+                    text = highlightedPreview,
                     style = KlixTypography.codeEditor.copy(
                         fontSize = 12.5.sp,
                         lineHeight = 19.sp

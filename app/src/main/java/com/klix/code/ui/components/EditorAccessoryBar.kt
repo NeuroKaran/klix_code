@@ -39,7 +39,9 @@ fun EditorAccessoryBar(
 
     val quickKeys = listOf(
         // Actions
-        KeyItem("Tab", isAction = true) { controller.insertText("  ") },
+        KeyItem("Tab", isAction = true) { controller.indent() },
+        KeyItem("⇤", isAction = true) { controller.outdent() },
+        KeyItem("{ }", isAction = true) { controller.formatIndentation() },
         KeyItem("↶", isAction = true) { controller.undo() },
         KeyItem("↷", isAction = true) { controller.redo() },
         // Brackets & Symbols matching Design.md

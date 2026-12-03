@@ -16,6 +16,7 @@ import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.SelectionChangeEvent
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.EditorSearcher
+import com.klix.code.editor.LanguageRegistry
 import com.klix.code.ui.theme.LocalIsDarkTheme
 
 class EditorController {
@@ -26,6 +27,27 @@ class EditorController {
         val ed = editor ?: return
         try {
             ed.insertText(text, text.length)
+        } catch (_: Exception) {}
+    }
+
+    fun indent() {
+        val ed = editor ?: return
+        try {
+            ed.indentOrCommitTab()
+        } catch (_: Exception) {}
+    }
+
+    fun outdent() {
+        val ed = editor ?: return
+        try {
+            ed.unindentSelection()
+        } catch (_: Exception) {}
+    }
+
+    fun formatIndentation() {
+        val ed = editor ?: return
+        try {
+            ed.formatCodeAsync()
         } catch (_: Exception) {}
     }
 
@@ -130,11 +152,18 @@ fun SoraEditorView(
                         android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                         android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
 
-                // Apply syntax highlighting
-                val lang = TextMateHelper.getLanguageForExtension(extension)
-                if (lang != null) {
-                    setEditorLanguage(lang)
-                }
+                // Configure indentation, bracket pairing, and syntax highlighting
+                val langSpec = LanguageRegistry.forExtension(extension)
+                tabWidth = langSpec.indentSize
+                props.autoIndent = true
+                props.symbolPairAutoCompletion = true
+                props.highlightMatchingDelimiters = true
+                props.boldMatchingDelimiters = true
+                props.drawSideBlockLine = true
+                props.deleteMultiSpaces = langSpec.indentSize
+                props.formatPastedText = true
+
+                setEditorLanguage(TextMateHelper.resolveEditorLanguage(extension))
 
                 setText(content)
                 lastKnownText = content
@@ -186,8 +215,10 @@ fun SoraEditorView(
             // Only update editor language when file extension changes, not on every keystroke
             if (lastExtension != extension) {
                 lastExtension = extension
-                val lang = TextMateHelper.getLanguageForExtension(extension)
-                editor.setEditorLanguage(lang)
+                val langSpec = LanguageRegistry.forExtension(extension)
+                editor.tabWidth = langSpec.indentSize
+                editor.props.deleteMultiSpaces = langSpec.indentSize
+                editor.setEditorLanguage(TextMateHelper.resolveEditorLanguage(extension))
             }
         },
         modifier = modifier

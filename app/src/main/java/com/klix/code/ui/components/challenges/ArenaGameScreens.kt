@@ -795,8 +795,34 @@ fun CodingSprintDuelScreen(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("    ", "def ", "return ", ":", "(", ")", "[", "]", "==").forEach { token ->
-                val label = if (token == "    ") "TAB" else token.trim()
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isDark) Color(0xFF1E2638) else Color.White)
+                    .clickable { editorController.indent() }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = "TAB",
+                    style = KlixTypography.codePill.copy(fontSize = 11.5.sp),
+                    color = KlixInkPrimary
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isDark) Color(0xFF1E2638) else Color.White)
+                    .clickable { editorController.outdent() }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = "⇤",
+                    style = KlixTypography.codePill.copy(fontSize = 11.5.sp),
+                    color = KlixInkPrimary
+                )
+            }
+            listOf("def ", "return ", ":", "(", ")", "[", "]", "==").forEach { token ->
+                val label = token.trim()
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
