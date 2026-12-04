@@ -5,11 +5,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,16 +55,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -121,6 +127,20 @@ fun TerminalView(
 
     var inputCommand by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val inputFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    val submitCurrentInput: () -> Unit = {
+        if (isExecuting) {
+            viewModel.sendInput(inputCommand)
+            inputCommand = ""
+            viewModel.setInputDraft("", activeTabId)
+        } else if (inputCommand.isNotBlank()) {
+            viewModel.executeCommand(inputCommand)
+            inputCommand = ""
+            viewModel.setInputDraft("", activeTabId)
+        }
+    }
 
     var showRenameDialog by remember { mutableStateOf(false) }
     var tabToRename by remember { mutableStateOf<TerminalTab?>(null) }
@@ -133,10 +153,11 @@ fun TerminalView(
         }
     }
 
-    // Auto scroll to bottom on new output lines or prompt update
-    LaunchedEffect(lines.size, lines.lastOrNull()?.id) {
+    // Auto scroll to bottom on new output lines, partial prompt updates, or execution state
+    LaunchedEffect(lines.size, lines.lastOrNull()?.id, lines.lastOrNull()?.text, isExecuting) {
         if (lines.isNotEmpty()) {
-            listState.animateScrollToItem(lines.size - 1)
+            val targetIndex = if (isExecuting) lines.size else lines.size - 1
+            listState.animateScrollToItem(targetIndex)
         }
     }
 
@@ -364,7 +385,16 @@ fun TerminalView(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(top = 4.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    inputFocusRequester.requestFocus()
+                                    keyboardController?.show()
+                                }
+                                .padding(top = 4.dp)
                         ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(12.dp),
@@ -461,34 +491,71 @@ fun TerminalView(
             }
         }
 
-        // 5. Bottom Command Input Bar: "$ Run a command..." with circular send button
+        // 5. Bottom Command / Stdin Input Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
                 .clip(RoundedCornerShape(26.dp))
                 .background(KlixSurfaceCardItem)
-                .border(1.dp, KlixBorderHairline, RoundedCornerShape(26.dp))
+                .border(
+                    width = 1.dp,
+                    color = if (isExecuting) {
+                        if (isDark) Color(0xFF38BDF8).copy(alpha = 0.6f) else Color(0xFF0284C7).copy(alpha = 0.5f)
+                    } else {
+                        KlixBorderHairline
+                    },
+                    shape = RoundedCornerShape(26.dp)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    inputFocusRequester.requestFocus()
+                    keyboardController?.show()
+                }
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "$",
+                text = if (isExecuting) ">" else "$",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
-                color = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F)
+                color = if (isExecuting) {
+                    if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+                } else {
+                    if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F)
+                }
             )
 
             BasicTextField(
                 value = inputCommand,
-                onValueChange = {
-                    inputCommand = it
-                    viewModel.setInputDraft(it, activeTabId)
+                onValueChange = { updated ->
+                    if (updated.endsWith("\n") && updated.length == inputCommand.length + 1) {
+                        submitCurrentInput()
+                    } else {
+                        val cleaned = updated.replace("\r", "").replace("\n", "")
+                        inputCommand = cleaned
+                        viewModel.setInputDraft(cleaned, activeTabId)
+                    }
                 },
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
+                    .focusRequester(inputFocusRequester)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown &&
+                            (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
+                            !event.isShiftPressed
+                        ) {
+                            submitCurrentInput()
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     .padding(horizontal = 4.dp),
                 singleLine = true,
                 textStyle = TextStyle(
@@ -500,28 +567,21 @@ fun TerminalView(
                 cursorBrush = SolidColor(if (isDark) Color(0xFFD5FB66) else Color(0xFF0C0D14)),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = {
-                    if (inputCommand.isNotBlank()) {
-                        if (isExecuting) {
-                            viewModel.sendInput(inputCommand)
-                        } else {
-                            viewModel.executeCommand(inputCommand)
-                        }
-                        inputCommand = ""
-                        viewModel.setInputDraft("", activeTabId)
-                    }
+                    submitCurrentInput()
                 }),
                 decorationBox = { innerTextField ->
                     Box(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         if (inputCommand.isEmpty()) {
                             Text(
-                                text = "Run a command...",
+                                text = if (isExecuting) "Enter input..." else "Run a command...",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 13.5.sp,
                                 color = KlixInkSecondary,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         innerTextField()
@@ -530,21 +590,43 @@ fun TerminalView(
             )
 
             if (isExecuting) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFEF4444))
-                        .pressEffect(0.92f)
-                        .clickable { viewModel.cancelExecution() },
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Stop,
-                        contentDescription = "Stop",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (isDark) Color(0xFFD5FB66) else Color(0xFF0C0D14))
+                            .pressEffect(0.92f)
+                            .clickable { submitCurrentInput() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send Input",
+                            tint = if (isDark) Color(0xFF0C0D14) else Color(0xFFFFFFFF),
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFEF4444))
+                            .pressEffect(0.92f)
+                            .clickable { viewModel.cancelExecution() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Stop,
+                            contentDescription = "Stop",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             } else {
                 val hasInput = inputCommand.isNotBlank()
@@ -556,9 +638,7 @@ fun TerminalView(
                         .pressEffect(0.92f)
                         .clickable(enabled = hasInput) {
                             if (hasInput) {
-                                viewModel.executeCommand(inputCommand)
-                                inputCommand = ""
-                                viewModel.setInputDraft("", activeTabId)
+                                submitCurrentInput()
                             }
                         },
                     contentAlignment = Alignment.Center

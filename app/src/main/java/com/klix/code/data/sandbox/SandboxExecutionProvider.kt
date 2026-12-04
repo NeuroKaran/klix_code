@@ -29,6 +29,8 @@ class SandboxExecutionProvider @JvmOverloads constructor(
 
     fun isPtyAvailable(): Boolean = ptyTransport.isAvailable
 
+    fun isPtySessionActive(): Boolean = activePtySession != null && ptyTransport.isAvailable
+
     override suspend fun runCommand(command: String, workingDir: String?): CommandResult {
         return runStreamingCommand(command, workingDir) { _, _ -> }
     }

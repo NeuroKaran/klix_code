@@ -3,10 +3,15 @@ package com.klix.code
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import com.klix.code.data.sandbox.PtySession
+import com.klix.code.data.sandbox.PtyTransport
 import com.klix.code.data.sandbox.SandboxExecutionProvider
+import com.klix.code.data.sandbox.SandboxManager
 import com.klix.code.data.workspace.SandboxWorkspace
 import com.klix.code.ui.components.terminal.TerminalTabUiHelper
 import com.klix.code.ui.terminal.TerminalViewModel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -257,6 +262,81 @@ class TerminalViewModelTest {
         val lines = terminalViewModel.terminalLines.value
         val count = lines.count { it.text.contains("Process interrupted") }
         assertTrue(count >= 1)
+    }
+
+    @Test
+    fun testSendInputForwardsToActivePtyWithoutDuplicateEcho() = runBlocking {
+        val written = mutableListOf<String>()
+        val promptEmitted = CompletableDeferred<Unit>()
+        val allowFinish = CompletableDeferred<Unit>()
+        var readStep = 0
+
+        val fakeTransport = object : PtyTransport {
+            override val isAvailable: Boolean = true
+            override fun openAndForkPty(argv: Array<String>, envp: Array<String>, cwd: String, rows: Int, cols: Int) =
+                PtySession(pid = 9001, masterFd = 77)
+
+            override fun readPty(masterFd: Int, buffer: ByteArray): Int {
+                return when (readStep++) {
+                    0 -> {
+                        val bytes = "Enter your number".toByteArray(Charsets.UTF_8)
+                        System.arraycopy(bytes, 0, buffer, 0, bytes.size)
+                        promptEmitted.complete(Unit)
+                        bytes.size
+                    }
+                    1 -> {
+                        runBlocking { allowFinish.await() }
+                        val bytes = "42\r\n__KLIX_PWD:/workspaces/default:STATUS:0\n".toByteArray(Charsets.UTF_8)
+                        System.arraycopy(bytes, 0, buffer, 0, bytes.size)
+                        bytes.size
+                    }
+                    else -> 0
+                }
+            }
+
+            override fun writePty(masterFd: Int, data: ByteArray): Int {
+                written.add(String(data, Charsets.UTF_8))
+                return data.size
+            }
+
+            override fun resizePty(masterFd: Int, rows: Int, cols: Int): Int = 0
+            override fun sendSignal(pid: Int, signal: Int): Int = 0
+            override fun waitPid(pid: Int): Int = 0
+            override fun closeFd(masterFd: Int) {}
+        }
+
+        val sandboxMgr = SandboxManager(mockApp)
+        val provider = SandboxExecutionProvider(mockApp, sandboxMgr, fakeTransport)
+        val vm = TerminalViewModel(mockApp, provider)
+
+        assertFalse(provider.isPtySessionActive())
+        vm.executeCommand("echo interactive")
+        promptEmitted.await()
+
+        // Wait briefly until activePtySession is published and isExecuting is true
+        val deadline = System.currentTimeMillis() + 2000L
+        while ((!provider.isPtySessionActive() || !vm.isExecuting.value) && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertTrue(provider.isPtySessionActive())
+        assertTrue(vm.isExecuting.value)
+
+        // Send interactive value and empty newline
+        vm.sendInput("42")
+        vm.sendInput("")
+
+        assertEquals(listOf("42\n", "\n"), written)
+        // Local echo should be suppressed while PTY driver handles ECHO
+        assertFalse(vm.terminalLines.value.any { it.text.contains("42") })
+
+        allowFinish.complete(Unit)
+        val endDeadline = System.currentTimeMillis() + 2000L
+        while (vm.isExecuting.value && System.currentTimeMillis() < endDeadline) {
+            Thread.sleep(10)
+        }
+        assertFalse(vm.isExecuting.value)
+        assertFalse(provider.isPtySessionActive())
+        assertEquals(1, vm.terminalLines.value.count { it.text.contains("42") })
     }
 
     @Test

@@ -655,8 +655,10 @@ class TerminalViewModel @JvmOverloads constructor(
             cancelExecution(session.id)
             return
         }
-        // Echo input into terminal lines and send to process stdin
-        appendSessionOutput(session, input + "\n", isStdout = true)
+        // Local echo is only needed for non-PTY fallback processes; PTY driver handles ECHO itself.
+        if (!session.executionProvider.isPtySessionActive()) {
+            appendSessionOutput(session, input + "\n", isStdout = true)
+        }
         session.executionProvider.sendInput(input)
     }
 
