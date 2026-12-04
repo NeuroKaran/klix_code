@@ -1,9 +1,9 @@
 {
-  "versionCode": 28,
-  "versionName": "0.6.3",
+  "versionCode": 29,
+  "versionName": "0.6.4",
   "minSupportedVersionCode": 1,
-  "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.3.apk",
-  "releaseNotes": "• Adaptive Launcher Icon Polish: Replaced the inset foreground drawable with density-specific 66dp safe-zone assets so the mascot and Klix code wordmark never clip on circular or squircle launcher masks\n• Syntax Highlighting & Smart Indentation Engine: Built-in language grammars and indentation across 15+ languages with Tab, Outdent, and Format accessory bar actions\n• Interactive Terminal Stdin Input: Dedicated Send Input button alongside Stop while processes are running, with clean kernel PTY echo",
+  "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.4.apk",
+  "releaseNotes": "• Tactile Sound & Haptics System: Original soothing acoustic cues, subtle vibrations, and a dedicated Sound & Haptics Settings studio with volume and strength controls\n• Mechanical Keyboard Typing Everywhere: Soft PBT mechanical switch audio across the Sora code editor, AI chat, terminal, search, and dialogs\n• 1-Minute Schulte Table Sprint & Block Memory SFX: Continuous 60-second multi-table Schulte sprint with total tables solved tracking, live countdown bar, and responsive game audio cues",
   "releaseDate": "2026-12-04",
   "forceUpdate": false
 }
