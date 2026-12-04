@@ -1,9 +1,9 @@
 {
-  "versionCode": 26,
-  "versionName": "0.6.1",
+  "versionCode": 27,
+  "versionName": "0.6.2",
   "minSupportedVersionCode": 1,
-  "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.1.apk",
-  "releaseNotes": "• Duel Arena (Beta) & Wi-Fi Hotspot LAN Multiplayer: Added the Home Duel Bento card (BETA) and Arena screen with live games, local LAN multiplayer, and unmocked rankings\n• Streamlined Klix AI Chat & Multi-Line Composer: Expanding composer with animated '+' menu for '/' and '@', inline model display names, and edge-to-edge gradients\n• Edge-to-Edge UI & Settings Profile: Full-screen edge-to-edge rendering across Activity, Terminal, and Settings dialogs plus Settings Profile\n• Lean 27.7 MB ARM64 Build + On-Demand Runtimes: Built-in Python 3.12, Dash, and native C++ PTY bridge with on-demand Node.js & Clang/LLVM",
-  "releaseDate": "2026-12-02",
+  "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.2.apk",
+  "releaseNotes": "• Syntax Highlighting & Smart Indentation Engine: Added built-in language grammars and indentation for Python, Kotlin, Java, JS/TS, C/C++, Rust, Go, Shell, JSON, HTML/XML, CSS, YAML, TOML, Markdown, and SQL with Tab/Outdent/Format accessory bar actions\n• Interactive Terminal Stdin Input: Added a dedicated Send Input button alongside Stop while processes are running, with clean kernel PTY echo and empty-line submission\n• Side Panel Root Gradient Theme: Unified light and dark root background gradients across the entire app to match the side panel aesthetic\n• Arena Scoreboard & Match History Refinement: Streamlined stats grid, bounded scrollable match history, and cleaner live scoreboard layout",
+  "releaseDate": "2026-12-04",
   "forceUpdate": false
 }
