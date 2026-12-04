@@ -41,6 +41,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.klix.code.R
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.BricolageGrotesque
 import com.klix.code.ui.theme.LimeBrand
 import com.klix.code.ui.theme.LocalIsDarkTheme
@@ -54,6 +55,7 @@ fun SandboxWarningDialog(
 ) {
     val isDark = LocalIsDarkTheme.current
     val cardShape = RoundedCornerShape(28.dp)
+    val feedback = rememberKlixFeedback()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -206,7 +208,10 @@ fun SandboxWarningDialog(
 
                         // Primary Action Button: "Set Up Python 3 (2.4 MB)"
                         Button(
-                            onClick = onInstallSandbox,
+                            onClick = {
+                                feedback.softTap()
+                                onInstallSandbox()
+                            },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = LimeBrand,
                                 contentColor = Color(0xFF0F172A)
@@ -242,7 +247,10 @@ fun SandboxWarningDialog(
 
                         // Secondary Action Button: "Not now"
                         TextButton(
-                            onClick = onDismiss,
+                            onClick = {
+                                feedback.sheetClose()
+                                onDismiss()
+                            },
                             shape = CircleShape,
                             modifier = Modifier.pressEffect()
                         ) {

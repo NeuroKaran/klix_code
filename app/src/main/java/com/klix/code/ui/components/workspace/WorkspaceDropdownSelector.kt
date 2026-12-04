@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import com.klix.code.R
 import com.klix.code.data.workspace.SandboxWorkspace
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.*
 
 @Composable
@@ -42,6 +43,7 @@ fun WorkspaceDropdownSelector(
     var showCreateDialog by remember { mutableStateOf(false) }
     var workspaceToDelete by remember { mutableStateOf<SandboxWorkspace?>(null) }
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
 
     Box(modifier = modifier) {
         if (isSidebarStyle) {
@@ -55,7 +57,10 @@ fun WorkspaceDropdownSelector(
                         if (isDark) Color(0x33CBD5E1) else Color(0x18000000),
                         RoundedCornerShape(18.dp)
                     )
-                    .clickable { expanded = true }
+                    .clickable {
+                        feedback.softTap()
+                        expanded = true
+                    }
                     .pressEffect(0.92f)
                     .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -90,7 +95,10 @@ fun WorkspaceDropdownSelector(
                     .clip(RoundedCornerShape(10.dp))
                     .background(KlixSurfaceCardItem)
                     .border(1.dp, KlixBorderHairline, RoundedCornerShape(10.dp))
-                    .clickable { expanded = true }
+                    .clickable {
+                        feedback.softTap()
+                        expanded = true
+                    }
                     .pressEffect(0.92f)
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -200,6 +208,7 @@ fun WorkspaceDropdownSelector(
                         }
                     },
                     onClick = {
+                        feedback.navTab()
                         expanded = false
                         onSelectWorkspace(ws.id)
                     },
@@ -230,6 +239,7 @@ fun WorkspaceDropdownSelector(
                     }
                 },
                 onClick = {
+                    feedback.softTap()
                     expanded = false
                     showCreateDialog = true
                 }
@@ -288,6 +298,7 @@ fun CreateWorkspaceDialog(
 ) {
     var workspaceName by remember { mutableStateOf("") }
     val isNameValid = workspaceName.trim().isNotBlank()
+    val feedback = rememberKlixFeedback()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -301,7 +312,10 @@ fun CreateWorkspaceDialog(
                 )
                 OutlinedTextField(
                     value = workspaceName,
-                    onValueChange = { workspaceName = it },
+                    onValueChange = {
+                        feedback.typeDiff(workspaceName, it)
+                        workspaceName = it
+                    },
                     placeholder = { Text("e.g. Web App 2026", color = TextMuted) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

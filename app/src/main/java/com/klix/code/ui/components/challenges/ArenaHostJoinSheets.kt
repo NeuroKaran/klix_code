@@ -53,6 +53,7 @@ import com.klix.code.data.arena.ArenaNetworkStatus
 import com.klix.code.data.arena.ArenaPlayer
 import com.klix.code.data.arena.DiscoveredArenaRoom
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixInkPrimary
 import com.klix.code.ui.theme.KlixInkSecondary
 import com.klix.code.ui.theme.KlixTypography
@@ -72,6 +73,7 @@ fun ArenaHostRoomDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val feedback = rememberKlixFeedback()
     val containerBg = if (isDark) Color(0xFF161D2E) else Color.White
     val cardBg = if (isDark) Color(0xFF1F273B) else Color(0xFFF1F5F9)
     val ipDisplay = if (!hostIp.isNullOrBlank() && tcpPort > 0) "$hostIp:$tcpPort" else "Waiting for Hotspot/Wi-Fi IP"
@@ -293,6 +295,7 @@ fun ArenaJoinHotspotDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val feedback = rememberKlixFeedback()
     val containerBg = if (isDark) Color(0xFF161D2E) else Color.White
     val cardBg = if (isDark) Color(0xFF1F273B) else Color(0xFFF1F5F9)
     var manualInput by remember { mutableStateOf("") }
@@ -483,7 +486,12 @@ fun ArenaJoinHotspotDialog(
                 )
                 OutlinedTextField(
                     value = manualInput,
-                    onValueChange = { if (it.length <= 24) manualInput = it },
+                    onValueChange = {
+                        if (it.length <= 24) {
+                            feedback.typeDiff(manualInput, it)
+                            manualInput = it
+                        }
+                    },
                     placeholder = { Text("e.g. K48M or 192.168.43.1", color = KlixInkSecondary) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
@@ -527,6 +535,7 @@ fun ArenaPlayerNameDialog(
     onDismiss: () -> Unit
 ) {
     val containerBg = if (isDark) Color(0xFF161D2E) else Color.White
+    val feedback = rememberKlixFeedback()
     var nameInput by remember(currentName) { mutableStateOf(currentName) }
 
     AlertDialog(
@@ -549,7 +558,12 @@ fun ArenaPlayerNameDialog(
                 )
                 OutlinedTextField(
                     value = nameInput,
-                    onValueChange = { if (it.length <= 24) nameInput = it },
+                    onValueChange = {
+                        if (it.length <= 24) {
+                            feedback.typeDiff(nameInput, it)
+                            nameInput = it
+                        }
+                    },
                     placeholder = { Text("Enter nickname", color = KlixInkSecondary) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),

@@ -138,6 +138,7 @@ class ArenaStatsRepositoryTest {
             ),
             schulteClearTimeMs = 1_800L,
             schulteGridSize = 2,
+            schulteTablesSolved = 4,
             timestampMs = 3_000L
         )
         val after3x3 = repo.recordMatchResult(
@@ -160,12 +161,14 @@ class ArenaStatsRepositoryTest {
             ),
             schulteClearTimeMs = 5_100L,
             schulteGridSize = 3,
+            schulteTablesSolved = 5,
             timestampMs = 4_000L
         )
 
         assertEquals(21_500L, after3x3.stats.bestSchulteTimeMs)
         assertEquals(1_800L, after3x3.stats.bestSchulte2x2TimeMs)
         assertEquals(5_100L, after3x3.stats.bestSchulte3x3TimeMs)
+        assertEquals(5, after3x3.stats.bestSchulteTablesSolved)
         assertEquals(5, after3x3.stats.bestBlockMemoryLevel)
         assertEquals(310, after3x3.stats.bestBlockMemoryScore)
         assertEquals(2, after3x3.peerStandings.size)

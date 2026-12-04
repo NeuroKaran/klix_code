@@ -32,12 +32,16 @@ import com.klix.code.data.challenges.ChallengeEvaluator
 import com.klix.code.data.challenges.CodingChallenge
 import com.klix.code.data.sandbox.SandboxExecutionProvider
 import com.klix.code.data.stats.StreakManager
+import com.klix.code.ui.feedback.KlixFeedbackEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -63,14 +67,21 @@ sealed interface ActiveArenaGameState {
         val seed: Long,
         val gridSize: Int = SchulteTableEngine.DEFAULT_GRID_SIZE,
         val totalCells: Int = gridSize * gridSize,
+        val tableNumber: Int = 1,
+        val tablesSolved: Int = 0,
+        val score: Int = 0,
         val boardNumbers: List<Int>,
         val nextTarget: Int = 1,
         val completedNumbers: Set<Int> = emptySet(),
         val wrongTapNumber: Int? = null,
         val wrongTapNonce: Int = 0,
         val mistakes: Int = 0,
+        val tableMistakes: Int = 0,
         val startedAtMs: Long,
+        val tableStartedAtMs: Long = 0L,
         val elapsedMs: Long = 0L,
+        val durationLimitMs: Long = SchulteTableEngine.DURATION_LIMIT_MS,
+        val fastestTableMs: Long? = null,
         val finished: Boolean = false,
         val finishScore: Int = 0
     ) : ActiveArenaGameState
@@ -186,6 +197,18 @@ class ArenaViewModel @JvmOverloads constructor(
         buildInitialState()
     )
     val uiState: StateFlow<ArenaUiState> = _uiState.asStateFlow()
+
+    data class ArenaAudioCue(
+        val event: KlixFeedbackEvent,
+        val pitchScale: Float = 1.0f
+    )
+
+    private val _audioCues = MutableSharedFlow<ArenaAudioCue>(extraBufferCapacity = 32)
+    val audioCues: SharedFlow<ArenaAudioCue> = _audioCues.asSharedFlow()
+
+    private fun emitAudioCue(event: KlixFeedbackEvent, pitchScale: Float = 1.0f) {
+        _audioCues.tryEmit(ArenaAudioCue(event = event, pitchScale = pitchScale))
+    }
 
     init {
         observeLanState()
@@ -556,7 +579,8 @@ class ArenaViewModel @JvmOverloads constructor(
         gameType: ArenaGameType,
         codingChallengeId: String? = null,
         schulteGridSize: Int = SchulteTableEngine.DEFAULT_GRID_SIZE,
-        countdownSecondsOverride: Int? = null
+        countdownSecondsOverride: Int? = null,
+        durationLimitMsOverride: Long? = null
     ) {
         val normalizedGridSize = SchulteTableEngine.sanitizedGridSize(schulteGridSize)
         when (_uiState.value.connectionMode) {
@@ -580,7 +604,7 @@ class ArenaViewModel @JvmOverloads constructor(
                 } else {
                     null
                 }
-                val durationMs = when (gameType) {
+                val durationMs = durationLimitMsOverride ?: when (gameType) {
                     ArenaGameType.CODING_SPRINT -> CodingSprintScoring.DURATION_LIMIT_MS
                     ArenaGameType.BLOCK_MEMORY -> BlockMemoryEngine.DURATION_LIMIT_MS
                     ArenaGameType.SCHULTE_TABLE -> SchulteTableEngine.DURATION_LIMIT_MS
@@ -628,6 +652,7 @@ class ArenaViewModel @JvmOverloads constructor(
                 )
             )
         }
+        emitAudioCue(KlixFeedbackEvent.COUNTDOWN_TICK, pitchScale = 0.94f)
 
         countdownJob = scope.launch {
             var remaining = config.countdownSeconds
@@ -637,6 +662,10 @@ class ArenaViewModel @JvmOverloads constructor(
                 val current = _uiState.value.activeGame
                 if (current is ActiveArenaGameState.Countdown && current.matchId == config.matchId) {
                     _uiState.update { it.copy(activeGame = current.copy(secondsRemaining = remaining)) }
+                    emitAudioCue(
+                        KlixFeedbackEvent.COUNTDOWN_TICK,
+                        pitchScale = if (remaining <= 1) 1.08f else 1.0f
+                    )
                 } else {
                     break
                 }
@@ -659,7 +688,8 @@ class ArenaViewModel @JvmOverloads constructor(
         when (config.gameType) {
             ArenaGameType.SCHULTE_TABLE -> {
                 val gridSize = SchulteTableEngine.sanitizedGridSize(config.schulteGridSize)
-                val board = SchulteTableEngine.generateBoard(config.seed, gridSize)
+                val durationLimitMs = config.durationLimitMs.takeIf { it > 0L } ?: SchulteTableEngine.DURATION_LIMIT_MS
+                val board = SchulteTableEngine.generateBoard(config.seed, gridSize, tableNumber = 1)
                 _uiState.update {
                     it.copy(
                         activeGame = ActiveArenaGameState.SchultePlaying(
@@ -668,14 +698,21 @@ class ArenaViewModel @JvmOverloads constructor(
                             seed = config.seed,
                             gridSize = gridSize,
                             totalCells = gridSize * gridSize,
+                            tableNumber = 1,
+                            tablesSolved = 0,
+                            score = 0,
                             boardNumbers = board,
-                            startedAtMs = now
+                            startedAtMs = now,
+                            tableStartedAtMs = 0L,
+                            durationLimitMs = durationLimitMs
                         )
                     )
                 }
-                startGameElapsedTicker(config.matchId, SchulteTableEngine.DURATION_LIMIT_MS, isMultiplayer)
+                emitAudioCue(KlixFeedbackEvent.ARENA_GO)
+                startGameElapsedTicker(config.matchId, durationLimitMs, isMultiplayer)
             }
             ArenaGameType.BLOCK_MEMORY -> {
+                val durationLimitMs = config.durationLimitMs.takeIf { it > 0L } ?: BlockMemoryEngine.DURATION_LIMIT_MS
                 val spec = BlockMemoryEngine.specForRound(1)
                 val pattern = BlockMemoryEngine.generatePattern(config.seed, 1)
                 _uiState.update {
@@ -694,10 +731,12 @@ class ArenaViewModel @JvmOverloads constructor(
                         )
                     )
                 }
+                emitAudioCue(KlixFeedbackEvent.MEMORY_REVEAL)
                 startBlockMemoryMemorizeWindow(config.matchId, round = 1, durationMs = spec.memorizeDurationMs)
-                startGameElapsedTicker(config.matchId, BlockMemoryEngine.DURATION_LIMIT_MS, isMultiplayer)
+                startGameElapsedTicker(config.matchId, durationLimitMs, isMultiplayer)
             }
             ArenaGameType.CODING_SPRINT -> {
+                val durationLimitMs = config.durationLimitMs.takeIf { it > 0L } ?: CodingSprintScoring.DURATION_LIMIT_MS
                 val challenge = ArenaSprintCatalog.findById(config.challengeId)
                     ?: ArenaSprintCatalog.pickBySeed(config.seed)
                 _uiState.update {
@@ -712,7 +751,8 @@ class ArenaViewModel @JvmOverloads constructor(
                         )
                     )
                 }
-                startGameElapsedTicker(config.matchId, CodingSprintScoring.DURATION_LIMIT_MS, isMultiplayer)
+                emitAudioCue(KlixFeedbackEvent.ARENA_GO)
+                startGameElapsedTicker(config.matchId, durationLimitMs, isMultiplayer)
             }
         }
     }
@@ -728,8 +768,39 @@ class ArenaViewModel @JvmOverloads constructor(
                     is ActiveArenaGameState.SchultePlaying -> {
                         if (active.matchId != matchId || active.finished) break
                         val elapsed = now - active.startedAtMs
-                        if (!isMultiplayer && elapsed >= durationLimitMs) {
-                            finishSoloSchulteTimeout(active, elapsed)
+                        val limit = active.durationLimitMs.takeIf { it > 0L } ?: durationLimitMs
+                        if (elapsed >= limit) {
+                            val partialPts = SchulteTableEngine.computePartialTablePoints(
+                                completedCount = active.completedNumbers.size,
+                                tableMistakes = active.tableMistakes
+                            )
+                            val totalScore = active.score + partialPts
+                            if (!isMultiplayer) {
+                                finishSoloSchulteTimeout(active, elapsed)
+                            } else {
+                                _uiState.update {
+                                    it.copy(
+                                        activeGame = active.copy(
+                                            elapsedMs = limit,
+                                            score = totalScore,
+                                            finished = true,
+                                            finishScore = totalScore
+                                        )
+                                    )
+                                }
+                                emitMultiplayerProgress(
+                                    matchId = active.matchId,
+                                    progressFraction = 1f,
+                                    matchScore = totalScore,
+                                    liveStatusText = "${active.tablesSolved} solved • $totalScore pts",
+                                    finished = true,
+                                    finishTimeMs = active.fastestTableMs ?: limit,
+                                    mistakeCount = active.mistakes
+                                )
+                                emitAudioCue(
+                                    if (active.tablesSolved > 0) KlixFeedbackEvent.CELEBRATION else KlixFeedbackEvent.SUCCESS
+                                )
+                            }
                             break
                         }
                         _uiState.update { it.copy(activeGame = active.copy(elapsedMs = elapsed)) }
@@ -772,73 +843,108 @@ class ArenaViewModel @JvmOverloads constructor(
             val newCompleted = active.completedNumbers + number
             val completedCount = newCompleted.size
             val totalCells = active.totalCells
-            val finishedNow = completedCount >= totalCells
-            val nextTarget = active.nextTarget + 1
-            val currentScore = SchulteTableEngine.computeScore(
-                rawElapsedMs = nowElapsed,
-                mistakes = active.mistakes,
-                completedCount = completedCount,
-                gridSize = active.gridSize
-            )
+            val tableCleared = completedCount >= totalCells
+            val fraction = completedCount.toFloat() / totalCells.coerceAtLeast(1)
+            val tapPitch = 0.88f + (fraction * 0.36f)
+            emitAudioCue(KlixFeedbackEvent.TILE_POP, pitchScale = tapPitch)
 
-            val updated = active.copy(
-                nextTarget = nextTarget,
-                completedNumbers = newCompleted,
-                wrongTapNumber = null,
-                elapsedMs = nowElapsed,
-                finished = finishedNow,
-                finishScore = if (finishedNow) currentScore else 0
-            )
-            _uiState.update { it.copy(activeGame = updated) }
+            if (tableCleared) {
+                val newTablesSolved = active.tablesSolved + 1
+                val tableElapsedMs = (nowElapsed - active.tableStartedAtMs).coerceAtLeast(100L)
+                val gainedPts = SchulteTableEngine.computeTablePoints(
+                    gridSize = active.gridSize,
+                    tableElapsedMs = tableElapsedMs,
+                    tableMistakes = active.tableMistakes
+                )
+                val newScore = active.score + gainedPts
+                val nextTableNum = active.tableNumber + 1
+                val nextBoard = SchulteTableEngine.generateBoard(
+                    seed = active.seed,
+                    gridSize = active.gridSize,
+                    tableNumber = nextTableNum
+                )
+                val bestTable = active.fastestTableMs?.let { minOf(it, tableElapsedMs) } ?: tableElapsedMs
 
-            val statusText = if (finishedNow) {
-                val eff = SchulteTableEngine.effectiveTimeMs(nowElapsed, active.mistakes)
-                "${SchulteTableEngine.formatDurationSeconds(eff)} • ${active.mistakes} err"
-            } else {
-                "$completedCount/$totalCells"
-            }
+                val updated = active.copy(
+                    tableNumber = nextTableNum,
+                    tablesSolved = newTablesSolved,
+                    score = newScore,
+                    boardNumbers = nextBoard,
+                    nextTarget = 1,
+                    completedNumbers = emptySet(),
+                    wrongTapNumber = null,
+                    tableMistakes = 0,
+                    tableStartedAtMs = nowElapsed,
+                    fastestTableMs = bestTable,
+                    elapsedMs = nowElapsed
+                )
+                _uiState.update { it.copy(activeGame = updated) }
+                emitAudioCue(KlixFeedbackEvent.ROUND_CLEAR)
 
-            emitMultiplayerProgress(
-                matchId = active.matchId,
-                progressFraction = completedCount.toFloat() / totalCells,
-                matchScore = if (finishedNow) currentScore else completedCount * 8,
-                liveStatusText = statusText,
-                finished = finishedNow,
-                finishTimeMs = if (finishedNow) nowElapsed else null,
-                mistakeCount = active.mistakes
-            )
-
-            if (finishedNow && !active.isMultiplayer) {
-                gameTickerJob?.cancel()
-                val effTime = SchulteTableEngine.effectiveTimeMs(nowElapsed, active.mistakes)
-                recordSoloMatchResult(
+                emitMultiplayerProgress(
                     matchId = active.matchId,
-                    gameType = ArenaGameType.SCHULTE_TABLE,
-                    scoreEarned = currentScore,
-                    metricDisplay = "${active.gridSize}×${active.gridSize} • ${SchulteTableEngine.formatDurationSeconds(effTime)} • ${active.mistakes} err",
-                    finishTimeMs = effTime,
-                    schulteClearTimeMs = effTime,
-                    schulteGridSize = active.gridSize
+                    progressFraction = (newTablesSolved * 0.2f).coerceAtMost(0.95f),
+                    matchScore = newScore,
+                    liveStatusText = "$newTablesSolved solved • $newScore pts",
+                    finished = false,
+                    finishTimeMs = null,
+                    mistakeCount = active.mistakes
+                )
+            } else {
+                val nextTarget = active.nextTarget + 1
+                val partialScore = active.score + SchulteTableEngine.computePartialTablePoints(
+                    completedCount = completedCount,
+                    tableMistakes = active.tableMistakes
+                )
+                val updated = active.copy(
+                    nextTarget = nextTarget,
+                    completedNumbers = newCompleted,
+                    wrongTapNumber = null,
+                    elapsedMs = nowElapsed
+                )
+                _uiState.update { it.copy(activeGame = updated) }
+
+                val statusText = if (active.tablesSolved > 0) {
+                    "${active.tablesSolved} solved • $completedCount/$totalCells"
+                } else {
+                    "$completedCount/$totalCells"
+                }
+
+                emitMultiplayerProgress(
+                    matchId = active.matchId,
+                    progressFraction = (completedCount.toFloat() / totalCells).coerceAtMost(0.95f),
+                    matchScore = partialScore,
+                    liveStatusText = statusText,
+                    finished = false,
+                    finishTimeMs = null,
+                    mistakeCount = active.mistakes
                 )
             }
         } else if (!active.completedNumbers.contains(number)) {
             val newMistakes = active.mistakes + 1
+            val newTableMistakes = active.tableMistakes + 1
             val nonce = active.wrongTapNonce + 1
             val completedCount = active.completedNumbers.size
             val totalCells = active.totalCells
             val updated = active.copy(
                 mistakes = newMistakes,
+                tableMistakes = newTableMistakes,
                 wrongTapNumber = number,
                 wrongTapNonce = nonce,
                 elapsedMs = nowElapsed
             )
             _uiState.update { it.copy(activeGame = updated) }
+            emitAudioCue(KlixFeedbackEvent.ERROR)
 
+            val partialScore = active.score + SchulteTableEngine.computePartialTablePoints(
+                completedCount = completedCount,
+                tableMistakes = newTableMistakes
+            )
             emitMultiplayerProgress(
                 matchId = active.matchId,
-                progressFraction = completedCount.toFloat() / totalCells,
-                matchScore = completedCount * 8,
-                liveStatusText = "$completedCount/$totalCells ($newMistakes err)",
+                progressFraction = (completedCount.toFloat() / totalCells).coerceAtMost(0.95f),
+                matchScore = partialScore,
+                liveStatusText = "${active.tablesSolved} solved • $partialScore pts ($newMistakes err)",
                 finished = false,
                 finishTimeMs = null,
                 mistakeCount = newMistakes
@@ -856,15 +962,28 @@ class ArenaViewModel @JvmOverloads constructor(
     }
 
     private fun finishSoloSchulteTimeout(active: ActiveArenaGameState.SchultePlaying, elapsedMs: Long) {
-        val completed = active.completedNumbers.size
-        val score = SchulteTableEngine.computeScore(elapsedMs, active.mistakes, completed, active.gridSize)
+        stopActiveGameLoops()
+        val partialPts = SchulteTableEngine.computePartialTablePoints(
+            completedCount = active.completedNumbers.size,
+            tableMistakes = active.tableMistakes
+        )
+        val totalScore = active.score + partialPts
+        val tableWord = if (active.tablesSolved == 1) "table" else "tables"
+        val fastestPart = active.fastestTableMs?.let {
+            " • Best ${SchulteTableEngine.formatDurationSeconds(it)}"
+        } ?: ""
         recordSoloMatchResult(
             matchId = active.matchId,
             gameType = ArenaGameType.SCHULTE_TABLE,
-            scoreEarned = score,
-            metricDisplay = "Time up • $completed/${active.totalCells}",
-            finishTimeMs = elapsedMs,
-            schulteGridSize = active.gridSize
+            scoreEarned = totalScore,
+            metricDisplay = "${active.tablesSolved} $tableWord solved • $totalScore pts$fastestPart",
+            finishTimeMs = active.fastestTableMs ?: elapsedMs,
+            schulteClearTimeMs = active.fastestTableMs,
+            schulteGridSize = active.gridSize,
+            schulteTablesSolved = active.tablesSolved
+        )
+        emitAudioCue(
+            if (active.tablesSolved > 0) KlixFeedbackEvent.CELEBRATION else KlixFeedbackEvent.SUCCESS
         )
     }
 
@@ -891,6 +1010,7 @@ class ArenaViewModel @JvmOverloads constructor(
                             )
                         )
                     }
+                    emitAudioCue(KlixFeedbackEvent.NAV_TAB, pitchScale = 1.08f)
                     break
                 } else {
                     _uiState.update {
@@ -912,6 +1032,8 @@ class ArenaViewModel @JvmOverloads constructor(
         if (active.targetIndices.contains(index)) {
             val newRecalled = active.recalledIndices + index
             val roundCompleted = newRecalled.size >= active.targetIndices.size
+            val tilePitch = 0.92f + ((newRecalled.size - 1).coerceAtMost(8) * 0.055f)
+            emitAudioCue(KlixFeedbackEvent.TILE_POP, pitchScale = tilePitch)
 
             if (!roundCompleted) {
                 val updated = active.copy(
@@ -928,6 +1050,7 @@ class ArenaViewModel @JvmOverloads constructor(
             val newScore = active.score + gained
 
             if (active.round >= active.maxRounds) {
+                emitAudioCue(KlixFeedbackEvent.CELEBRATION)
                 val finishedState = active.copy(
                     recalledIndices = newRecalled,
                     score = newScore,
@@ -965,6 +1088,7 @@ class ArenaViewModel @JvmOverloads constructor(
                     elapsedMs = nowElapsed
                 )
                 _uiState.update { it.copy(activeGame = advancedState) }
+                emitAudioCue(KlixFeedbackEvent.ROUND_CLEAR)
                 startBlockMemoryMemorizeWindow(active.matchId, nextRound, nextSpec.memorizeDurationMs)
                 emitMultiplayerProgress(
                     matchId = active.matchId,
@@ -994,6 +1118,7 @@ class ArenaViewModel @JvmOverloads constructor(
                 finished = outOfLives
             )
             _uiState.update { it.copy(activeGame = updated) }
+            emitAudioCue(KlixFeedbackEvent.ERROR)
 
             emitMultiplayerProgress(
                 matchId = active.matchId,
@@ -1025,6 +1150,9 @@ class ArenaViewModel @JvmOverloads constructor(
     private fun finishSoloBlockMemory(active: ActiveArenaGameState.BlockMemoryPlaying, elapsedMs: Long) {
         stopActiveGameLoops()
         val reachedRound = if (active.round > 1 || active.score > 0) active.round else 1
+        if (active.livesLeft > 0 && active.round < active.maxRounds) {
+            emitAudioCue(if (active.score > 0) KlixFeedbackEvent.SUCCESS else KlixFeedbackEvent.ERROR)
+        }
         recordSoloMatchResult(
             matchId = active.matchId,
             gameType = ArenaGameType.BLOCK_MEMORY,
@@ -1225,6 +1353,7 @@ class ArenaViewModel @JvmOverloads constructor(
         finishTimeMs: Long?,
         schulteClearTimeMs: Long? = null,
         schulteGridSize: Int = SchulteTableEngine.DEFAULT_GRID_SIZE,
+        schulteTablesSolved: Int = 0,
         blockMemoryLevelReached: Int = 0,
         blockMemoryScore: Int = 0,
         codingSprintSolvedTimeMs: Long? = null
@@ -1235,6 +1364,7 @@ class ArenaViewModel @JvmOverloads constructor(
             prev = prevStats,
             schulteClearTimeMs = schulteClearTimeMs,
             schulteGridSize = schulteGridSize,
+            schulteTablesSolved = schulteTablesSolved,
             blockMemoryLevel = blockMemoryLevelReached,
             blockMemoryScore = blockMemoryScore,
             codingSprintSolvedTimeMs = codingSprintSolvedTimeMs
@@ -1261,6 +1391,7 @@ class ArenaViewModel @JvmOverloads constructor(
             placements = listOf(placement),
             schulteClearTimeMs = schulteClearTimeMs,
             schulteGridSize = schulteGridSize,
+            schulteTablesSolved = schulteTablesSolved,
             blockMemoryLevelReached = blockMemoryLevelReached,
             blockMemoryScore = blockMemoryScore,
             codingSprintSolvedTimeMs = codingSprintSolvedTimeMs
@@ -1293,6 +1424,7 @@ class ArenaViewModel @JvmOverloads constructor(
         val prevActive = _uiState.value.activeGame
         var schulteTime: Long? = null
         var schulteGridSize = SchulteTableEngine.DEFAULT_GRID_SIZE
+        var schulteTablesSolved = 0
         var blockLevel = 0
         var blockScore = 0
         var sprintSolveTime: Long? = null
@@ -1300,9 +1432,8 @@ class ArenaViewModel @JvmOverloads constructor(
         when (prevActive) {
             is ActiveArenaGameState.SchultePlaying -> {
                 schulteGridSize = prevActive.gridSize
-                if (prevActive.finished) {
-                    schulteTime = SchulteTableEngine.effectiveTimeMs(prevActive.elapsedMs, prevActive.mistakes)
-                }
+                schulteTablesSolved = prevActive.tablesSolved
+                schulteTime = prevActive.fastestTableMs
             }
             is ActiveArenaGameState.BlockMemoryPlaying -> {
                 blockLevel = prevActive.round
@@ -1319,6 +1450,7 @@ class ArenaViewModel @JvmOverloads constructor(
             prev = prevStats,
             schulteClearTimeMs = schulteTime,
             schulteGridSize = schulteGridSize,
+            schulteTablesSolved = schulteTablesSolved,
             blockMemoryLevel = blockLevel,
             blockMemoryScore = blockScore,
             codingSprintSolvedTimeMs = sprintSolveTime
@@ -1340,6 +1472,7 @@ class ArenaViewModel @JvmOverloads constructor(
                 placements = markedPlacements,
                 schulteClearTimeMs = schulteTime,
                 schulteGridSize = schulteGridSize,
+                schulteTablesSolved = schulteTablesSolved,
                 blockMemoryLevelReached = blockLevel,
                 blockMemoryScore = blockScore,
                 codingSprintSolvedTimeMs = sprintSolveTime
@@ -1370,14 +1503,19 @@ class ArenaViewModel @JvmOverloads constructor(
         prev: com.klix.code.data.arena.ArenaPlayerStats,
         schulteClearTimeMs: Long?,
         schulteGridSize: Int,
+        schulteTablesSolved: Int,
         blockMemoryLevel: Int,
         blockMemoryScore: Int,
         codingSprintSolvedTimeMs: Long?
     ): Pair<Boolean, String?> {
+        if (schulteTablesSolved > 0 && schulteTablesSolved > prev.bestSchulteTablesSolved) {
+            val tableWord = if (schulteTablesSolved == 1) "table" else "tables"
+            return true to "New Schulte 1:00 Best: $schulteTablesSolved $tableWord solved"
+        }
         val prevSchulteBest = prev.bestSchulteTimeFor(schulteGridSize)
         if (schulteClearTimeMs != null && (prevSchulteBest == null || schulteClearTimeMs < prevSchulteBest)) {
             val size = SchulteTableEngine.sanitizedGridSize(schulteGridSize)
-            return true to "New ${size}×${size} Schulte Best: ${SchulteTableEngine.formatDurationSeconds(schulteClearTimeMs)}"
+            return true to "New ${size}×${size} Schulte Table Best: ${SchulteTableEngine.formatDurationSeconds(schulteClearTimeMs)}"
         }
         if (blockMemoryScore > 0 && blockMemoryScore > prev.bestBlockMemoryScore) {
             return true to "New Block Memory Best: $blockMemoryScore pts (Round $blockMemoryLevel)"

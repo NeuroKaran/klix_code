@@ -87,6 +87,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.klix.code.R
 import com.klix.code.data.agent.model.ModelProvider
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.KlixFeedbackEvent
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.launch
 import kotlin.math.sin
@@ -423,10 +425,12 @@ fun OnboardingPillButton(
     contentColor: Color = OnboardingColors.WhitePure,
     chevronAccentColor: Color = OnboardingColors.LimeAccent,
     isLoading: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    feedbackEvent: KlixFeedbackEvent? = KlixFeedbackEvent.SOFT_TAP
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val feedback = rememberKlixFeedback()
 
     val scale by animateFloatAsState(
         targetValue = if (isPressed) 0.965f else 1f,
@@ -448,7 +452,10 @@ fun OnboardingPillButton(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled && !isLoading,
-                onClick = onClick
+                onClick = {
+                    feedbackEvent?.let { feedback.perform(it) }
+                    onClick()
+                }
             )
             .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center
@@ -581,6 +588,7 @@ fun ApiKeyInputDialog(
 ) {
     var keyText by remember(initialKey) { mutableStateOf(initialKey) }
     var passwordVisible by remember { mutableStateOf(false) }
+    val feedback = rememberKlixFeedback()
 
     val providerLogoRes = when (provider) {
         ModelProvider.GEMINI -> R.drawable.ic_logo_gemini
@@ -713,7 +721,10 @@ fun ApiKeyInputDialog(
                         ) {
                             BasicTextField(
                                 value = keyText,
-                                onValueChange = { keyText = it },
+                                onValueChange = {
+                                    feedback.typeDiff(keyText, it)
+                                    keyText = it
+                                },
                                 singleLine = true,
                                 textStyle = TextStyle(
                                     fontFamily = OnboardingFonts.JetBrainsMono,

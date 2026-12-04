@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -110,6 +111,9 @@ import com.klix.code.ui.components.KlixFullScreenDialog
 import com.klix.code.ui.components.KlixPeekingMascotScaffold
 import com.klix.code.ui.components.KlixPrimaryPillButton
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.KlixFeedbackManager
+import com.klix.code.ui.feedback.KlixFeedbackSettings
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.components.sandbox.ActiveDownloadBentoCard
 import com.klix.code.ui.components.sandbox.SandboxSetupUiHelper
 import com.klix.code.ui.components.sandbox.ToolchainCard
@@ -135,7 +139,8 @@ private enum class SettingsDestination {
     HUB,
     PROFILE,
     AI_MODELS,
-    LOCAL_SANDBOX
+    LOCAL_SANDBOX,
+    SOUND_HAPTICS
 }
 
 /**
@@ -169,6 +174,8 @@ fun AgentSettingsDialog(
     val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current
     val currentThemeMode by ThemeManager.themeMode.collectAsState()
+    val feedbackSettings by KlixFeedbackManager.settings.collectAsState()
+    val feedback = rememberKlixFeedback()
 
     var destination by remember { mutableStateOf(SettingsDestination.HUB) }
     var isAppearanceMenuExpanded by remember { mutableStateOf(false) }
@@ -230,6 +237,7 @@ fun AgentSettingsDialog(
 
     KlixFullScreenDialog(
         onDismissRequest = {
+            feedback.sheetClose()
             if (destination != SettingsDestination.HUB) {
                 destination = SettingsDestination.HUB
             } else {
@@ -238,6 +246,7 @@ fun AgentSettingsDialog(
         }
     ) {
         BackHandler(enabled = destination != SettingsDestination.HUB) {
+            feedback.sheetClose()
             destination = SettingsDestination.HUB
         }
 
@@ -291,29 +300,43 @@ fun AgentSettingsDialog(
                             sandboxStatus = sandboxStatus,
                             hasSandbox = sandboxManager != null && onRunCommandInTerminal != null,
                             currentThemeMode = currentThemeMode,
+                            feedbackSettings = feedbackSettings,
                             isAppearanceMenuExpanded = isAppearanceMenuExpanded,
-                            onAppearanceMenuExpandedChange = { isAppearanceMenuExpanded = it },
+                            onAppearanceMenuExpandedChange = { expanded ->
+                                if (expanded) feedback.softTap()
+                                isAppearanceMenuExpanded = expanded
+                            },
                             onSelectThemeMode = { mode ->
+                                feedback.toggle(true)
                                 ThemeManager.setThemeMode(context, mode)
                                 isAppearanceMenuExpanded = false
                             },
                             onOpenProfile = {
+                                feedback.sheetOpen()
                                 destination = SettingsDestination.PROFILE
                             },
                             onOpenAiModels = {
+                                feedback.sheetOpen()
                                 isEditingApiKey = false
                                 destination = SettingsDestination.AI_MODELS
                             },
                             onOpenLocalSandbox = {
+                                feedback.sheetOpen()
                                 destination = SettingsDestination.LOCAL_SANDBOX
+                            },
+                            onOpenSoundHaptics = {
+                                feedback.sheetOpen()
+                                destination = SettingsDestination.SOUND_HAPTICS
                             },
                             onReplayOnboarding = onReplayOnboarding?.let { replay ->
                                 {
+                                    feedback.softTap()
                                     onDismiss()
                                     replay()
                                 }
                             },
                             onApplyAndClose = {
+                                feedback.success()
                                 saveCurrentSettings()
                                 onDismiss()
                             },
@@ -332,8 +355,12 @@ fun AgentSettingsDialog(
                             onNameChange = { if (it.length <= 24) profileNameInput = it },
                             onBioChange = { if (it.length <= 80) profileBioInput = it },
                             onLanguageSelect = { profileLanguageInput = it },
-                            onBack = { destination = SettingsDestination.HUB },
+                            onBack = {
+                                feedback.sheetClose()
+                                destination = SettingsDestination.HUB
+                            },
                             onSaveAndBack = {
+                                feedback.success()
                                 val cleanName = profileNameInput.trim()
                                 val cleanBio = profileBioInput.trim()
                                 profileNameInput = cleanName
@@ -362,8 +389,12 @@ fun AgentSettingsDialog(
                             filteredModels = filteredModels,
                             modelSearchQuery = modelSearchQuery,
                             openRouterFilter = openRouterFilter,
-                            onBack = { destination = SettingsDestination.HUB },
+                            onBack = {
+                                feedback.sheetClose()
+                                destination = SettingsDestination.HUB
+                            },
                             onSelectProvider = { provider ->
+                                feedback.navTab()
                                 selectedProvider = provider
                                 isEditingApiKey = false
                                 apiKeyInput = onGetApiKey(provider) ?: ""
@@ -378,6 +409,7 @@ fun AgentSettingsDialog(
                             onApiKeyInputChange = { apiKeyInput = it },
                             onToggleKeyVisibility = { isKeyVisible = !isKeyVisible },
                             onSaveApiKey = {
+                                feedback.success()
                                 val trimmedKey = apiKeyInput.trim().ifEmpty { null }
                                 onSaveApiKey(selectedProvider, trimmedKey)
                                 onRefreshModels(selectedProvider, trimmedKey, true)
@@ -389,8 +421,12 @@ fun AgentSettingsDialog(
                             },
                             onSearchQueryChange = { modelSearchQuery = it },
                             onOpenRouterFilterChange = { openRouterFilter = it },
-                            onSelectModel = { selectedModel = it },
+                            onSelectModel = {
+                                feedback.navTab()
+                                selectedModel = it
+                            },
                             onSaveAndBack = {
+                                feedback.success()
                                 saveCurrentSettings()
                                 destination = SettingsDestination.HUB
                             }
@@ -402,9 +438,18 @@ fun AgentSettingsDialog(
                             LocalSandboxSettingsPanel(
                                 sandboxManager = sandboxManager,
                                 onRunCommandInTerminal = onRunCommandInTerminal,
-                                onBack = { destination = SettingsDestination.HUB }
+                                onBack = {
+                                    feedback.sheetClose()
+                                    destination = SettingsDestination.HUB
+                                }
                             )
                         }
+                    }
+
+                    SettingsDestination.SOUND_HAPTICS -> {
+                        SoundHapticsSettingsPanel(
+                            onBack = { destination = SettingsDestination.HUB }
+                        )
                     }
                 }
             }
@@ -422,12 +467,14 @@ private fun SettingsHubPanel(
     sandboxStatus: SandboxStatus?,
     hasSandbox: Boolean,
     currentThemeMode: ThemeMode,
+    feedbackSettings: KlixFeedbackSettings,
     isAppearanceMenuExpanded: Boolean,
     onAppearanceMenuExpandedChange: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenAiModels: () -> Unit,
     onOpenLocalSandbox: () -> Unit,
+    onOpenSoundHaptics: () -> Unit,
     onReplayOnboarding: (() -> Unit)?,
     onApplyAndClose: () -> Unit,
     isDark: Boolean
@@ -572,7 +619,28 @@ private fun SettingsHubPanel(
                 }
             }
 
-            // Tile 4: Onboarding Flow
+            // Tile 4: Sound & Haptics
+            val feedbackActive = feedbackSettings.soundEffectsEnabled || feedbackSettings.hapticsEnabled
+            SettingsBentoTile(
+                title = "Sound & Haptics",
+                subtitle = AgentSettingsUiHelper.getFeedbackSubtitle(feedbackSettings),
+                badgeText = AgentSettingsUiHelper.getFeedbackBadgeLabel(feedbackSettings),
+                badgeIsPositive = feedbackActive,
+                badgePositiveBg = if (isDark) Color(0xFF1D3228) else Color(0xFFDCFCE7),
+                badgePositiveText = if (isDark) Color(0xFF86EFAC) else Color(0xFF166534),
+                iconContainerColor = if (isDark) Color(0xFF26233B) else Color(0xFFEDE9FE),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.GraphicEq,
+                        contentDescription = null,
+                        tint = if (isDark) Color(0xFFC4B5FD) else Color(0xFF5B21B6),
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                onClick = onOpenSoundHaptics
+            )
+
+            // Tile 5: Onboarding Flow
             if (onReplayOnboarding != null) {
                 SettingsBentoTile(
                     title = "Onboarding Flow",
@@ -597,6 +665,7 @@ private fun SettingsHubPanel(
         KlixPrimaryPillButton(
             text = "Apply & Close",
             onClick = onApplyAndClose,
+            feedbackEvent = null,
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -886,6 +955,7 @@ private fun AiModelsSettingsPanel(
     onSaveAndBack: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
     val statusLabel = AgentSettingsUiHelper.getProviderStatusLabel(
         hasKey = hasKey,
         isSelected = true
@@ -1046,7 +1116,10 @@ private fun AiModelsSettingsPanel(
 
                         OutlinedTextField(
                             value = apiKeyInput,
-                            onValueChange = onApiKeyInputChange,
+                            onValueChange = {
+                                feedback.typeDiff(apiKeyInput, it)
+                                onApiKeyInputChange(it)
+                            },
                             placeholder = { Text("Enter API key...", style = KlixTypography.bodySecondary) },
                             singleLine = true,
                             visualTransformation = if (isKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -1153,7 +1226,10 @@ private fun AiModelsSettingsPanel(
                 if (modelsForProvider.size > 3) {
                     OutlinedTextField(
                         value = modelSearchQuery,
-                        onValueChange = onSearchQueryChange,
+                        onValueChange = {
+                            feedback.typeDiff(modelSearchQuery, it)
+                            onSearchQueryChange(it)
+                        },
                         placeholder = {
                             Text("Filter models...", style = KlixTypography.bodySecondary, color = KlixInkSecondary)
                         },
@@ -1250,6 +1326,7 @@ private fun AiModelsSettingsPanel(
         KlixPrimaryPillButton(
             text = "Save & Back",
             onClick = onSaveAndBack,
+            feedbackEvent = null,
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -1777,6 +1854,7 @@ private fun LocalSandboxSettingsPanel(
             KlixPrimaryPillButton(
                 text = "Save & Back",
                 onClick = onBack,
+                feedbackEvent = null,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -1800,6 +1878,7 @@ private fun ProfileSettingsPanel(
     val isDark = LocalIsDarkTheme.current
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val feedback = rememberKlixFeedback()
     val stats = arenaUiState?.rankings?.stats
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1831,7 +1910,10 @@ private fun ProfileSettingsPanel(
 
                 OutlinedTextField(
                     value = nameInput,
-                    onValueChange = onNameChange,
+                    onValueChange = {
+                        feedback.typeDiff(nameInput, it)
+                        onNameChange(it)
+                    },
                     label = { Text("Username", fontSize = 12.sp) },
                     placeholder = { Text("Shown on Home & Arena scoreboard", color = KlixInkSecondary) },
                     singleLine = true,
@@ -1848,7 +1930,10 @@ private fun ProfileSettingsPanel(
 
                 OutlinedTextField(
                     value = bioInput,
-                    onValueChange = onBioChange,
+                    onValueChange = {
+                        feedback.typeDiff(bioInput, it)
+                        onBioChange(it)
+                    },
                     label = { Text("Bio / Tagline", fontSize = 12.sp) },
                     placeholder = { Text("e.g. Python & mobile algorithms", color = KlixInkSecondary) },
                     maxLines = 2,
@@ -1999,6 +2084,7 @@ private fun ProfileSettingsPanel(
         KlixPrimaryPillButton(
             text = "Save Profile",
             onClick = onSaveAndBack,
+            feedbackEvent = null,
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -2060,6 +2146,27 @@ object AgentSettingsUiHelper {
             hasKey -> "Ready"
             isSelected -> "Not Ready"
             else -> "Add Key"
+        }
+    }
+
+    fun getFeedbackBadgeLabel(settings: KlixFeedbackSettings): String {
+        return when {
+            settings.soundEffectsEnabled && settings.hapticsEnabled -> "Active"
+            settings.soundEffectsEnabled -> "Audio"
+            settings.hapticsEnabled -> "Haptics"
+            else -> "Muted"
+        }
+    }
+
+    fun getFeedbackSubtitle(settings: KlixFeedbackSettings): String {
+        return when {
+            settings.soundEffectsEnabled && settings.hapticsEnabled ->
+                "Soft audio • ${settings.hapticStrength.displayName} touch"
+            settings.soundEffectsEnabled ->
+                "Soft sound effects only"
+            settings.hapticsEnabled ->
+                "${settings.hapticStrength.displayName} vibrations only"
+            else -> "Sound and vibrations off"
         }
     }
 }

@@ -31,8 +31,11 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +58,7 @@ import com.klix.code.data.challenges.ChallengeProgress
 import com.klix.code.data.challenges.CodingChallenge
 import com.klix.code.ui.components.CodeSyntaxHighlighter
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixBgRootGradient
 import com.klix.code.ui.theme.KlixInkPrimary
 import com.klix.code.ui.theme.KlixInkSecondary
@@ -82,11 +86,19 @@ fun DailyChallengesCarouselScreen(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
     val safeInitial = initialChallengeIndex.coerceIn(0, (challenges.size - 1).coerceAtLeast(0))
     val pagerState = rememberPagerState(
         initialPage = safeInitial,
         pageCount = { challenges.size }
     )
+    var lastObservedPage by remember { mutableIntStateOf(safeInitial) }
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage != lastObservedPage) {
+            lastObservedPage = pagerState.currentPage
+            feedback.tabSwitch()
+        }
+    }
 
     Box(
         modifier = modifier
@@ -155,7 +167,10 @@ fun DailyChallengesCarouselScreen(
                         )
                         .clip(CircleShape)
                         .background(if (isDark) Color(0xFF1E2638) else Color.White)
-                        .clickable(onClick = onClose)
+                        .clickable {
+                            feedback.sheetClose()
+                            onClose()
+                        }
                         .pressEffect(0.92f),
                     contentAlignment = Alignment.Center
                 ) {
@@ -219,7 +234,10 @@ fun DailyChallengesCarouselScreen(
                             progress = progress,
                             pageIndex = page,
                             pageOffset = pageOffset,
-                            onSolveClick = { onSolveChallenge(challenge) }
+                            onSolveClick = {
+                                feedback.softTap()
+                                onSolveChallenge(challenge)
+                            }
                         )
                     }
                 }

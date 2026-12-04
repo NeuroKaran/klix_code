@@ -95,6 +95,7 @@ import com.klix.code.ui.theme.LocalIsDarkTheme
 import com.klix.code.ui.theme.TextSecondary
 import com.klix.code.ui.components.glass.glassBorder
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.GlassSurfaceColor
 import com.klix.code.ui.theme.GlassSurfaceElevatedColor
 import com.klix.code.ui.theme.KlixAccentLime
@@ -156,6 +157,7 @@ fun DailyStreakDialog(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val feedback = rememberKlixFeedback()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
@@ -254,7 +256,7 @@ fun DailyStreakDialog(
             scope.launch {
                 // Phase 1: BLOW UP! The fire explodes outwards with intense particles
                 animStage = StreakAnimStage.BLOW_UP
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                feedback.sheetOpen()
 
                 launch {
                     fireScale.animateTo(
@@ -283,7 +285,7 @@ fun DailyStreakDialog(
 
                 // Dot pops into existence at center of flame
                 dotAlpha.snapTo(1.0f)
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                feedback.keyTick(pitchScale = 1.06f)
                 dotScale.animateTo(
                     targetValue = 1.5f,
                     animationSpec = spring(
@@ -305,7 +307,7 @@ fun DailyStreakDialog(
 
                 // Phase 4: Dot lands in today's slot! Impact, shockwave, counter punch & celebration
                 animStage = StreakAnimStage.COMPLETED
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                feedback.celebration()
 
                 // Immediately claim in manager
                 val newCount = StreakManager.claimDailyStreak(context)
@@ -474,7 +476,10 @@ fun DailyStreakDialog(
                                 )
                                 .clip(CircleShape)
                                 .background(if (isDark) KlixSurfaceCardItem else Color.White)
-                                .clickable(onClick = onDismiss),
+                                .clickable {
+                                    feedback.sheetClose()
+                                    onDismiss()
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(

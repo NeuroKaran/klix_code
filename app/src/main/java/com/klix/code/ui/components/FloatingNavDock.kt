@@ -41,6 +41,7 @@ import androidx.compose.ui.res.painterResource
 import com.klix.code.R
 import com.klix.code.ui.components.glass.glassBorder
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.LimeBrandColor
 import com.klix.code.ui.theme.TextMuted
 import com.klix.code.ui.theme.TextPrimary
@@ -70,6 +71,7 @@ fun FloatingNavDock(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -98,7 +100,10 @@ fun FloatingNavDock(
                 NavDockItem(
                     tab = tab,
                     isSelected = isSelected,
-                    onClick = { onTabSelect(tab) }
+                    onClick = {
+                        if (isSelected) feedback.softTap() else feedback.navTab()
+                        onTabSelect(tab)
+                    }
                 )
             }
         }
@@ -112,6 +117,7 @@ private fun NavDockItem(
     onClick: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
     val interactionSource = remember { MutableInteractionSource() }
 
     val containerColor by animateColorAsState(

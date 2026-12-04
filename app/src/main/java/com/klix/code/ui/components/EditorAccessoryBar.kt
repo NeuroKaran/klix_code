@@ -22,6 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.KlixFeedbackEvent
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixBorderHairline
 import com.klix.code.ui.theme.KlixInkPrimary
 import com.klix.code.ui.theme.KlixInkSecondary
@@ -36,6 +38,7 @@ fun EditorAccessoryBar(
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
+    val feedback = rememberKlixFeedback()
 
     val quickKeys = listOf(
         // Actions
@@ -90,7 +93,15 @@ fun EditorAccessoryBar(
                     .background(KlixSurfaceCardItem)
                     .border(1.dp, KlixBorderHairline, keyShape)
                     .pressEffect(targetScale = 0.92f)
-                    .clickable { key.onClick() }
+                    .clickable {
+                        if (key.isAction) {
+                            feedback.softTap()
+                        } else {
+                            // SoraEditorView's ContentChangeEvent plays the mechanical key sound on insert
+                            feedback.perform(KlixFeedbackEvent.HAPTIC_ONLY_TICK)
+                        }
+                        key.onClick()
+                    }
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center
             ) {

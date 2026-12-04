@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.klix.code.R
 import com.klix.code.data.model.EditorTab
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixBorderHairline
 import com.klix.code.ui.theme.KlixInkPrimary
 import com.klix.code.ui.theme.KlixInkSecondary
@@ -58,6 +59,7 @@ fun EditorTabBar(
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
+    val feedback = rememberKlixFeedback()
 
     Row(
         modifier = modifier
@@ -96,7 +98,10 @@ fun EditorTabBar(
                         }
                     )
                     .pressEffect(targetScale = 0.97f)
-                    .clickable { onSelectTab(tab.uri) }
+                    .clickable {
+                        if (!isActive) feedback.tabSwitch() else feedback.softTap()
+                        onSelectTab(tab.uri)
+                    }
                     .padding(start = 10.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -137,7 +142,10 @@ fun EditorTabBar(
                 }
 
                 IconButton(
-                    onClick = { onCloseTab(tab.uri) },
+                    onClick = {
+                        feedback.sheetClose()
+                        onCloseTab(tab.uri)
+                    },
                     modifier = Modifier
                         .size(18.dp)
                         .clip(CircleShape)

@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -487,6 +488,7 @@ private fun CommandEditForm(
     var description by remember { mutableStateOf(initialCommand?.description ?: "") }
     var template by remember { mutableStateOf(initialCommand?.template ?: "") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val feedback = rememberKlixFeedback()
 
     Column(
         modifier = Modifier
@@ -509,6 +511,7 @@ private fun CommandEditForm(
             value = trigger,
             onValueChange = { input ->
                 val clean = input.removePrefix("/").replace(" ", "-").lowercase()
+                feedback.typeDiff(trigger, clean)
                 trigger = clean
                 errorMessage = null
             },
@@ -540,6 +543,7 @@ private fun CommandEditForm(
         OutlinedTextField(
             value = description,
             onValueChange = {
+                feedback.typeDiff(description, it)
                 description = it
                 errorMessage = null
             },
@@ -588,6 +592,7 @@ private fun CommandEditForm(
         OutlinedTextField(
             value = template,
             onValueChange = {
+                feedback.typeDiff(template, it)
                 template = it
                 errorMessage = null
             },

@@ -21,6 +21,7 @@ interface ArenaStatsRepository {
         placements: List<ArenaMatchPlacement>,
         schulteClearTimeMs: Long? = null,
         schulteGridSize: Int = SchulteTableEngine.DEFAULT_GRID_SIZE,
+        schulteTablesSolved: Int = 0,
         blockMemoryLevelReached: Int = 0,
         blockMemoryScore: Int = 0,
         codingSprintSolvedTimeMs: Long? = null,
@@ -98,6 +99,7 @@ class ArenaStatsRepositoryImpl @JvmOverloads constructor(
         placements: List<ArenaMatchPlacement>,
         schulteClearTimeMs: Long?,
         schulteGridSize: Int,
+        schulteTablesSolved: Int,
         blockMemoryLevelReached: Int,
         blockMemoryScore: Int,
         codingSprintSolvedTimeMs: Long?,
@@ -136,6 +138,7 @@ class ArenaStatsRepositoryImpl @JvmOverloads constructor(
             bestSchulteTimeMs = newBestSchulte5x5,
             bestSchulte2x2TimeMs = newBestSchulte2x2,
             bestSchulte3x3TimeMs = newBestSchulte3x3,
+            bestSchulteTablesSolved = maxOf(currentStats.bestSchulteTablesSolved, schulteTablesSolved),
             bestBlockMemoryLevel = maxOf(currentStats.bestBlockMemoryLevel, blockMemoryLevelReached),
             bestBlockMemoryScore = maxOf(currentStats.bestBlockMemoryScore, blockMemoryScore),
             codingSprintsSolved = currentStats.codingSprintsSolved + if (codingSprintSolvedTimeMs != null) 1 else 0,
@@ -241,6 +244,7 @@ class ArenaStatsRepositoryImpl @JvmOverloads constructor(
                 put("bestSchulte3x3TimeMs", JSONObject.NULL)
             }
             put("bestBlockMemoryLevel", state.stats.bestBlockMemoryLevel)
+            put("bestSchulteTablesSolved", state.stats.bestSchulteTablesSolved)
             put("bestBlockMemoryScore", state.stats.bestBlockMemoryScore)
             put("codingSprintsSolved", state.stats.codingSprintsSolved)
             if (state.stats.fastestCodingSprintMs != null) {
@@ -310,6 +314,7 @@ class ArenaStatsRepositoryImpl @JvmOverloads constructor(
                 bestSchulteTimeMs = if (statsObj.isNull("bestSchulteTimeMs")) null else statsObj.optLong("bestSchulteTimeMs"),
                 bestSchulte2x2TimeMs = if (statsObj.isNull("bestSchulte2x2TimeMs")) null else statsObj.optLong("bestSchulte2x2TimeMs"),
                 bestSchulte3x3TimeMs = if (statsObj.isNull("bestSchulte3x3TimeMs")) null else statsObj.optLong("bestSchulte3x3TimeMs"),
+                bestSchulteTablesSolved = statsObj.optInt("bestSchulteTablesSolved", 0),
                 bestBlockMemoryLevel = statsObj.optInt("bestBlockMemoryLevel", 0),
                 bestBlockMemoryScore = statsObj.optInt("bestBlockMemoryScore", 0),
                 codingSprintsSolved = statsObj.optInt("codingSprintsSolved", 0),

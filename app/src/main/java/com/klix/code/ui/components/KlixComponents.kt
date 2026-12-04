@@ -9,6 +9,7 @@ import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -80,6 +81,8 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.findViewTreeSavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.KlixFeedbackEvent
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixBgRootGradient
 import com.klix.code.ui.theme.KlixBorderHairline
 import com.klix.code.ui.theme.KlixInkPrimary
@@ -306,10 +309,15 @@ fun KlixPrimaryPillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    feedbackEvent: KlixFeedbackEvent? = KlixFeedbackEvent.SOFT_TAP,
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
+    val feedback = rememberKlixFeedback()
     Button(
-        onClick = onClick,
+        onClick = {
+            feedbackEvent?.let { feedback.perform(it) }
+            onClick()
+        },
         enabled = enabled,
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
@@ -350,8 +358,12 @@ fun KlixPrimaryPillButton(
 fun KlixFloatingBottomDock(
     selectedTab: NavTab,
     onTabSelect: (NavTab) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tabFeedbackEvent: (tab: NavTab, isSelected: Boolean) -> KlixFeedbackEvent? = { _, isSelected ->
+        if (isSelected) KlixFeedbackEvent.SOFT_TAP else KlixFeedbackEvent.NAV_TAB
+    }
 ) {
+    val feedback = rememberKlixFeedback()
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -373,7 +385,10 @@ fun KlixFloatingBottomDock(
                 DockItem(
                     tab = tab,
                     isSelected = isSelected,
-                    onClick = { onTabSelect(tab) }
+                    onClick = {
+                        tabFeedbackEvent(tab, isSelected)?.let { feedback.perform(it) }
+                        onTabSelect(tab)
+                    }
                 )
             }
         }
@@ -387,11 +402,22 @@ private fun DockItem(
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) Color(0xFFD5FB66) else Color.Transparent,
+        animationSpec = tween(durationMillis = 220),
+        label = "dockItemBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (isSelected) Color(0xFF0C0D14) else Color(0xFF94A3B8),
+        animationSpec = tween(durationMillis = 200),
+        label = "dockItemContent"
+    )
 
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(26.dp))
-            .background(if (isSelected) Color(0xFFD5FB66) else Color.Transparent)
+            .background(bgColor)
+            .animateContentSize(animationSpec = tween(durationMillis = 200))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -409,13 +435,13 @@ private fun DockItem(
                 Icon(
                     painter = painterResource(id = tab.iconRes),
                     contentDescription = tab.label,
-                    tint = Color(0xFF0C0D14),
+                    tint = contentColor,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = tab.label,
-                    color = Color(0xFF0C0D14),
+                    color = contentColor,
                     fontFamily = PlusJakartaSans,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -431,13 +457,13 @@ private fun DockItem(
                 Icon(
                     painter = painterResource(id = tab.iconRes),
                     contentDescription = tab.label,
-                    tint = Color(0xFF94A3B8),
+                    tint = contentColor,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = tab.label,
-                    color = Color(0xFF94A3B8),
+                    color = contentColor,
                     fontFamily = PlusJakartaSans,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium

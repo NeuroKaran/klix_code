@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.klix.code.R
 import com.klix.code.data.agent.model.ModelProvider
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import kotlinx.coroutines.delay
 
 @Composable
@@ -235,6 +236,7 @@ fun ProviderPillRow(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val feedback = rememberKlixFeedback()
 
     val scale by animateFloatAsState(
         targetValue = if (isPressed) 0.97f else 1f,
@@ -264,7 +266,10 @@ fun ProviderPillRow(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    feedback.navTab()
+                    onClick()
+                }
             )
             .padding(horizontal = 18.dp),
         contentAlignment = Alignment.CenterStart

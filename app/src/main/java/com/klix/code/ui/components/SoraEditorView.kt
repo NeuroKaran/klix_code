@@ -17,6 +17,8 @@ import io.github.rosemoe.sora.event.SelectionChangeEvent
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.EditorSearcher
 import com.klix.code.editor.LanguageRegistry
+import com.klix.code.ui.feedback.KlixFeedbackEvent
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.LocalIsDarkTheme
 
 class EditorController {
@@ -117,9 +119,11 @@ fun SoraEditorView(
 ) {
     val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
     var lastKnownText by remember { mutableStateOf(content) }
     var lastExtension by remember { mutableStateOf(extension) }
     var lastIsDark by remember { mutableStateOf(isDark) }
+    val suppressTypingFeedback = remember { BooleanArray(1) }
 
     LaunchedEffect(Unit) {
         TextMateHelper.init(context)
@@ -165,8 +169,13 @@ fun SoraEditorView(
 
                 setEditorLanguage(TextMateHelper.resolveEditorLanguage(extension))
 
-                setText(content)
-                lastKnownText = content
+                suppressTypingFeedback[0] = true
+                try {
+                    setText(content)
+                    lastKnownText = content
+                } finally {
+                    suppressTypingFeedback[0] = false
+                }
 
                 // Cursor position listener
                 subscribeEvent(SelectionChangeEvent::class.java) { _, _ ->
@@ -175,8 +184,29 @@ fun SoraEditorView(
                 }
 
                 // Text modification listener
-                subscribeEvent(ContentChangeEvent::class.java) { _, _ ->
+                subscribeEvent(ContentChangeEvent::class.java) { event, _ ->
                     val currentText = text.toString()
+                    if (!suppressTypingFeedback[0] &&
+                        !event.isCausedByUndoManager &&
+                        event.action != ContentChangeEvent.ACTION_SET_NEW_TEXT
+                    ) {
+                        val keyEvent = when (event.action) {
+                            ContentChangeEvent.ACTION_DELETE -> KlixFeedbackEvent.MECH_BACKSPACE
+                            ContentChangeEvent.ACTION_INSERT -> {
+                                val inserted = event.changedText?.toString().orEmpty()
+                                when {
+                                    inserted.contains('\n') -> KlixFeedbackEvent.MECH_ENTER
+                                    inserted == " " || inserted == "\t" -> KlixFeedbackEvent.MECH_SPACE
+                                    inserted.isNotEmpty() -> KlixFeedbackEvent.MECH_KEY
+                                    else -> null
+                                }
+                            }
+                            else -> null
+                        }
+                        if (keyEvent != null) {
+                            feedback.perform(keyEvent)
+                        }
+                    }
                     lastKnownText = currentText
                     onContentChange(currentText)
                 }
@@ -199,7 +229,12 @@ fun SoraEditorView(
             // to avoid restarting IME input connection and dropping keyboard mode
             if (content != lastKnownText && editor.text.toString() != content) {
                 lastKnownText = content
-                editor.setText(content)
+                suppressTypingFeedback[0] = true
+                try {
+                    editor.setText(content)
+                } finally {
+                    suppressTypingFeedback[0] = false
+                }
             }
             if (editor.isWordwrap != isWordWrap) {
                 editor.isWordwrap = isWordWrap

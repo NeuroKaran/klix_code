@@ -55,6 +55,7 @@ import com.klix.code.data.challenges.ChallengeProgress
 import com.klix.code.data.challenges.ChallengeRewardEvent
 import com.klix.code.data.challenges.CodingChallenge
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixInkPrimary
 import com.klix.code.ui.theme.KlixInkSecondary
 import com.klix.code.ui.theme.KlixSurfaceBentoGroup
@@ -82,6 +83,7 @@ fun ChallengeTrackerEditorCard(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
     var isExpanded by remember { mutableStateOf(false) }
     val isSolved = progress?.isSolved == true
     val passedTests = progress?.passedTests ?: 0
@@ -178,7 +180,10 @@ fun ChallengeTrackerEditorCard(
                     .height(34.dp)
                     .clip(CircleShape)
                     .background(Color(0xFFD5FB66))
-                    .clickable(enabled = !isVerifying, onClick = onRunAndVerify)
+                    .clickable(enabled = !isVerifying) {
+                        feedback.agentSend()
+                        onRunAndVerify()
+                    }
                     .pressEffect(0.94f)
                     .padding(horizontal = 13.dp),
                 contentAlignment = Alignment.Center
@@ -220,7 +225,10 @@ fun ChallengeTrackerEditorCard(
                     .height(34.dp)
                     .clip(CircleShape)
                     .background(KlixSurfaceCardItem)
-                    .clickable { isExpanded = !isExpanded }
+                    .clickable {
+                        feedback.keyTick()
+                        isExpanded = !isExpanded
+                    }
                     .pressEffect(0.94f)
                     .padding(horizontal = 11.dp),
                 contentAlignment = Alignment.Center
@@ -249,7 +257,10 @@ fun ChallengeTrackerEditorCard(
                     .height(34.dp)
                     .clip(CircleShape)
                     .background(KlixSurfaceCardItem)
-                    .clickable(onClick = onAskBuddy)
+                    .clickable {
+                        feedback.softTap()
+                        onAskBuddy()
+                    }
                     .pressEffect(0.94f)
                     .padding(horizontal = 11.dp),
                 contentAlignment = Alignment.Center
@@ -279,7 +290,10 @@ fun ChallengeTrackerEditorCard(
                     .size(34.dp)
                     .clip(CircleShape)
                     .background(KlixSurfaceCardItem)
-                    .clickable(onClick = onResetStarter)
+                    .clickable {
+                        feedback.toggle(false)
+                        onResetStarter()
+                    }
                     .pressEffect(0.92f),
                 contentAlignment = Alignment.Center
             ) {
@@ -446,6 +460,7 @@ fun ChallengeSolvedDialog(
     onKeepCoding: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
 
     Dialog(
         onDismissRequest = onKeepCoding,
@@ -520,7 +535,10 @@ fun ChallengeSolvedDialog(
                         .height(50.dp)
                         .clip(CircleShape)
                         .background(Color(0xFFD5FB66))
-                        .clickable(onClick = onBackToChallenges)
+                        .clickable {
+                            feedback.softTap()
+                            onBackToChallenges()
+                        }
                         .pressEffect(0.96f),
                     contentAlignment = Alignment.Center
                 ) {
@@ -537,7 +555,10 @@ fun ChallengeSolvedDialog(
                         .height(46.dp)
                         .clip(CircleShape)
                         .background(if (isDark) Color(0xFF1E2638) else Color(0xFFE7EEF5))
-                        .clickable(onClick = onKeepCoding)
+                        .clickable {
+                            feedback.sheetClose()
+                            onKeepCoding()
+                        }
                         .pressEffect(0.96f),
                     contentAlignment = Alignment.Center
                 ) {

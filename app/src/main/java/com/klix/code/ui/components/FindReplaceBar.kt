@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.klix.code.ui.theme.AccentPrimary
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.DarkBorder
 import com.klix.code.ui.theme.DarkSurface
 import com.klix.code.ui.theme.DarkSurfaceVariant
@@ -55,6 +56,7 @@ fun FindReplaceBar(
     modifier: Modifier = Modifier
 ) {
     var matchCase by remember { mutableStateOf(false) }
+    val feedback = rememberKlixFeedback()
 
     Column(
         modifier = modifier
@@ -71,7 +73,10 @@ fun FindReplaceBar(
         ) {
             OutlinedTextField(
                 value = searchQuery,
-                onValueChange = onSearchQueryChange,
+                onValueChange = {
+                    feedback.typeDiff(searchQuery, it)
+                    onSearchQueryChange(it)
+                },
                 placeholder = { Text("Find...", color = TextMuted, fontSize = 13.sp) },
                 singleLine = true,
                 modifier = Modifier
@@ -89,7 +94,10 @@ fun FindReplaceBar(
             Spacer(modifier = Modifier.width(4.dp))
 
             IconButton(
-                onClick = onFindPrevious,
+                onClick = {
+                    feedback.keyTick(pitchScale = 0.96f)
+                    onFindPrevious()
+                },
                 modifier = Modifier.size(32.dp)
             ) {
                 Icon(
@@ -100,7 +108,10 @@ fun FindReplaceBar(
             }
 
             IconButton(
-                onClick = onFindNext,
+                onClick = {
+                    feedback.keyTick(pitchScale = 1.04f)
+                    onFindNext()
+                },
                 modifier = Modifier.size(32.dp)
             ) {
                 Icon(
@@ -111,7 +122,10 @@ fun FindReplaceBar(
             }
 
             IconButton(
-                onClick = onClose,
+                onClick = {
+                    feedback.sheetClose()
+                    onClose()
+                },
                 modifier = Modifier.size(32.dp)
             ) {
                 Icon(
@@ -129,7 +143,10 @@ fun FindReplaceBar(
         ) {
             OutlinedTextField(
                 value = replaceQuery,
-                onValueChange = onReplaceQueryChange,
+                onValueChange = {
+                    feedback.typeDiff(replaceQuery, it)
+                    onReplaceQueryChange(it)
+                },
                 placeholder = { Text("Replace...", color = TextMuted, fontSize = 13.sp) },
                 singleLine = true,
                 modifier = Modifier
@@ -147,7 +164,10 @@ fun FindReplaceBar(
             Spacer(modifier = Modifier.width(6.dp))
 
             OutlinedButton(
-                onClick = onReplaceCurrent,
+                onClick = {
+                    feedback.softTap()
+                    onReplaceCurrent()
+                },
                 modifier = Modifier.height(36.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
@@ -158,7 +178,10 @@ fun FindReplaceBar(
             Spacer(modifier = Modifier.width(4.dp))
 
             OutlinedButton(
-                onClick = onReplaceAll,
+                onClick = {
+                    feedback.success()
+                    onReplaceAll()
+                },
                 modifier = Modifier.height(36.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentPrimary)

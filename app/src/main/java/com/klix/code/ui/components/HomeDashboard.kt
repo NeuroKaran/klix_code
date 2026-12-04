@@ -70,6 +70,8 @@ import com.klix.code.data.workspace.SandboxWorkspace
 import com.klix.code.ui.components.challenges.DailyChallengesFolderCard
 import com.klix.code.ui.components.challenges.DuelBentoCard
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.KlixFeedbackEvent
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.components.workspace.CreateWorkspaceDialog
 import com.klix.code.ui.theme.AccentError
 import com.klix.code.ui.theme.AccentPrimary
@@ -146,6 +148,7 @@ fun HomeDashboard(
 ) {
     val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
     var showCreateWorkspaceDialog by remember { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
     var isWorkspaceMenuOpen by remember { mutableStateOf(false) }
@@ -230,7 +233,10 @@ fun HomeDashboard(
                                 )
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(if (isDark) Color(0xFF1E2638) else Color(0xFFFFFFFF))
-                                .clickable { isWorkspaceMenuOpen = true }
+                                .clickable {
+                                feedback.softTap()
+                                isWorkspaceMenuOpen = true
+                            }
                                 .pressEffect(0.94f)
                                 .padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center
@@ -341,6 +347,7 @@ fun HomeDashboard(
                                         }
                                     },
                                     onClick = {
+                                        feedback.navTab()
                                         isWorkspaceMenuOpen = false
                                         onSelectWorkspace(ws.id)
                                     },
@@ -371,6 +378,7 @@ fun HomeDashboard(
                                     }
                                 },
                                 onClick = {
+                                    feedback.softTap()
                                     isWorkspaceMenuOpen = false
                                     showCreateWorkspaceDialog = true
                                 }
@@ -452,7 +460,10 @@ fun HomeDashboard(
                         fontWeight = FontWeight.Bold,
                         color = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F),
                         modifier = Modifier
-                            .clickable(onClick = { showCreateWorkspaceDialog = true })
+                            .clickable(onClick = {
+                                feedback.softTap()
+                                showCreateWorkspaceDialog = true
+                            })
                             .padding(4.dp)
                     )
                 }
@@ -488,6 +499,7 @@ fun HomeDashboard(
                                 logoRes = getWorkspaceIconRes(ws.name),
                                 isActive = isActive,
                                 onClick = {
+                                    feedback.softTap()
                                     val match = workspaces.find { it.id == ws.id }
                                     if (match != null) {
                                         onSelectWorkspace(match.id)
@@ -525,7 +537,10 @@ fun HomeDashboard(
                         )
                         OutlinedTextField(
                             value = inputName,
-                            onValueChange = { inputName = it },
+                            onValueChange = {
+                                feedback.typeDiff(inputName, it)
+                                inputName = it
+                            },
                             placeholder = { Text("Enter your name", color = KlixInkSecondary) },
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
@@ -567,10 +582,14 @@ fun HomeDashboard(
         if (showCreateWorkspaceDialog) {
             CreateWorkspaceDialog(
                 onCreate = { name ->
+                    feedback.success()
                     onCreateWorkspace(name)
                     showCreateWorkspaceDialog = false
                 },
-                onDismiss = { showCreateWorkspaceDialog = false }
+                onDismiss = {
+                    feedback.sheetClose()
+                    showCreateWorkspaceDialog = false
+                }
             )
         }
 
@@ -589,6 +608,7 @@ fun HomeDashboard(
                 confirmButton = {
                     Button(
                         onClick = {
+                            feedback.toggle(false)
                             onDeleteWorkspace(ws.id)
                             workspaceToDelete = null
                         },
@@ -611,6 +631,13 @@ fun HomeDashboard(
             KlixFloatingBottomDock(
                 selectedTab = selectedTab,
                 onTabSelect = onSelectTab,
+                tabFeedbackEvent = { tab, isSelected ->
+                    if (tab == NavTab.HOME) {
+                        if (isSelected) KlixFeedbackEvent.SOFT_TAP else KlixFeedbackEvent.NAV_TAB
+                    } else {
+                        KlixFeedbackEvent.SHEET_OPEN
+                    }
+                },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }

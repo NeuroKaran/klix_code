@@ -14,6 +14,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import com.klix.code.ui.feedback.KlixFeedbackManager
+import com.klix.code.ui.feedback.LocalKlixFeedback
 
 private val DarkColorScheme = darkColorScheme(
     primary = DarkAccentPrimaryValue,
@@ -87,7 +89,8 @@ fun KlixTheme(
     CompositionLocalProvider(
         LocalKlixColors provides klixColors,
         LocalKlixPalette provides klixPalette,
-        LocalIsDarkTheme provides isDark
+        LocalIsDarkTheme provides isDark,
+        LocalKlixFeedback provides KlixFeedbackManager
     ) {
         MaterialTheme(
             colorScheme = materialColors,

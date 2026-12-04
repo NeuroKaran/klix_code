@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.klix.code.R
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixBorderActiveLime
 import com.klix.code.ui.theme.KlixBorderHairline
 import com.klix.code.ui.theme.KlixInkPrimary
@@ -54,6 +55,7 @@ fun KlixBuddyCompanionCard(
     onTriggerCommand: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val feedback = rememberKlixFeedback()
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -109,7 +111,10 @@ fun KlixBuddyCompanionCard(
                                 modifier = Modifier.size(13.dp)
                             )
                         },
-                        onClick = { onTriggerCommand("/test") }
+                        onClick = {
+                            feedback.agentSend()
+                            onTriggerCommand("/test")
+                        }
                     )
 
                     // Pill button 2: [Official Gemini Star Icon] /optimize
@@ -122,7 +127,10 @@ fun KlixBuddyCompanionCard(
                                 modifier = Modifier.size(13.dp)
                             )
                         },
-                        onClick = { onTriggerCommand("/optimize") }
+                        onClick = {
+                            feedback.agentSend()
+                            onTriggerCommand("/optimize")
+                        }
                     )
                 }
             }

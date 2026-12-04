@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.klix.code.R
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import kotlinx.coroutines.delay
 
 @Composable
@@ -369,6 +370,7 @@ fun ToolchainCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val feedback = rememberKlixFeedback()
 
     val scale by animateFloatAsState(
         targetValue = if (isPressed) 0.95f else 1f,
@@ -399,7 +401,10 @@ fun ToolchainCard(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = isEnabled,
-                onClick = onToggle
+                onClick = {
+                    feedback.toggle(!isSelected)
+                    onToggle()
+                }
             )
             .padding(12.dp)
     ) {

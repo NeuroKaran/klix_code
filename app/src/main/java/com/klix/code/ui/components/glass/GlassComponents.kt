@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.sp
 import com.klix.code.ui.theme.GlassBorderColor
 import com.klix.code.ui.theme.GlassSurfaceColor
 import com.klix.code.ui.theme.GlassSurfacePillColor
+import com.klix.code.ui.feedback.KlixFeedbackEvent
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.LimeBrandColor
 import com.klix.code.ui.theme.LocalKlixColors
 import com.klix.code.ui.theme.OnAccentPrimaryColor
@@ -110,9 +112,13 @@ fun GlassButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val feedback = rememberKlixFeedback()
 
     Surface(
-        onClick = onClick,
+        onClick = {
+            feedback.softTap()
+            onClick()
+        },
         enabled = enabled,
         shape = shape,
         color = if (enabled) containerColor else (if (LocalKlixColors.current.isDark) Color(0xFF263044) else Color(0xFFCBD5E1)),
@@ -142,6 +148,7 @@ fun GlassIconButton(
     backgroundColor: Color = GlassSurfaceColor,
     content: @Composable () -> Unit
 ) {
+    val feedback = rememberKlixFeedback()
     Box(
         modifier = modifier
             .size(38.dp)
@@ -149,7 +156,10 @@ fun GlassIconButton(
             .background(backgroundColor)
             .glassBorder(CircleShape, strokeWidth = 1.dp)
             .pressEffect(0.92f)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled) {
+                feedback.softTap()
+                onClick()
+            },
         contentAlignment = Alignment.Center
     ) {
         content()
@@ -208,6 +218,7 @@ fun <T> GlassSegmentedControl(
     if (items.isEmpty()) return
 
     val isDark = LocalKlixColors.current.isDark
+    val feedback = rememberKlixFeedback()
     val clampedIndex = selectedIndex.coerceIn(0, items.size - 1)
 
     val animatedIndex by animateFloatAsState(
@@ -264,7 +275,10 @@ fun <T> GlassSegmentedControl(
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .clickable { onItemSelected(index) },
+                        .clickable {
+                            if (index != clampedIndex) feedback.perform(KlixFeedbackEvent.TAB_SWITCH)
+                            onItemSelected(index)
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(

@@ -24,6 +24,9 @@ class KlixApplication : Application() {
 
         // Initialize theme settings defaulting to LIGHT
         com.klix.code.ui.theme.ThemeManager.init(this)
+
+        // Initialize sound design & subtle haptic feedback engine
+        com.klix.code.ui.feedback.KlixFeedbackManager.init(this)
     }
 
     companion object {

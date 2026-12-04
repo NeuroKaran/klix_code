@@ -96,6 +96,7 @@ import com.klix.code.ui.components.glass.GlassButton
 import com.klix.code.ui.components.glass.GlassBadge
 import com.klix.code.ui.components.glass.glassBorder
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.GlassSurfaceColor
 import com.klix.code.ui.theme.GlassSurfaceElevatedColor
 import com.klix.code.ui.theme.LimeBrandColor
@@ -156,6 +157,7 @@ fun FileTreeView(
     }
 
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
     val sidePanelGradient = remember(isDark) {
         if (!isDark) {
             Brush.verticalGradient(
@@ -641,9 +643,11 @@ fun FileTreeView(
                             },
                             onClick = {
                                 if (node.isDirectory) {
+                                    feedback.keyTick()
                                     val curr = expandedMap[node.uri.toString()] ?: false
                                     expandedMap[node.uri.toString()] = !curr
                                 } else {
+                                    feedback.softTap()
                                     onFileClick(node)
                                 }
                             },
@@ -679,6 +683,7 @@ fun FileTreeView(
         ) {
             val context = LocalContext.current
             val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
 
             Row(
                 modifier = Modifier
@@ -701,7 +706,10 @@ fun FileTreeView(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(if (!isDark) Color(0xFFB5FA36) else Color.Transparent)
-                            .clickable { ThemeManager.setThemeMode(context, ThemeMode.LIGHT) }
+                            .clickable {
+                            feedback.toggle(true)
+                            ThemeManager.setThemeMode(context, ThemeMode.LIGHT)
+                        }
                             .pressEffect(0.94f)
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center
@@ -729,7 +737,10 @@ fun FileTreeView(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(if (isDark) Color(0xFFB5FA36) else Color.Transparent)
-                            .clickable { ThemeManager.setThemeMode(context, ThemeMode.DARK) }
+                            .clickable {
+                            feedback.toggle(true)
+                            ThemeManager.setThemeMode(context, ThemeMode.DARK)
+                        }
                             .pressEffect(0.94f)
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center
@@ -758,7 +769,10 @@ fun FileTreeView(
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .clickable(enabled = onOpenSettings != null) { onOpenSettings?.invoke() }
+                        .clickable(enabled = onOpenSettings != null) {
+                            feedback.sheetOpen()
+                            onOpenSettings?.invoke()
+                        }
                         .pressEffect(0.94f)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -789,7 +803,10 @@ fun FileTreeView(
             text = {
                 OutlinedTextField(
                     value = dialogInputText,
-                    onValueChange = { dialogInputText = it },
+                    onValueChange = {
+                        feedback.typeDiff(dialogInputText, it)
+                        dialogInputText = it
+                    },
                     label = { Text("File name (e.g. main.kt)") },
                     singleLine = true
                 )
@@ -825,7 +842,10 @@ fun FileTreeView(
             text = {
                 OutlinedTextField(
                     value = dialogInputText,
-                    onValueChange = { dialogInputText = it },
+                    onValueChange = {
+                        feedback.typeDiff(dialogInputText, it)
+                        dialogInputText = it
+                    },
                     label = { Text("Folder name") },
                     singleLine = true
                 )
@@ -872,7 +892,10 @@ fun FileTreeView(
             text = {
                 OutlinedTextField(
                     value = dialogInputText,
-                    onValueChange = { dialogInputText = it },
+                    onValueChange = {
+                        feedback.typeDiff(dialogInputText, it)
+                        dialogInputText = it
+                    },
                     label = { Text("New name") },
                     singleLine = true
                 )
@@ -941,6 +964,7 @@ private fun FileTreeRow(
     val indent = (node.level * 14).dp
     val cardShape = RoundedCornerShape(18.dp)
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
 
     Box(
         modifier = Modifier

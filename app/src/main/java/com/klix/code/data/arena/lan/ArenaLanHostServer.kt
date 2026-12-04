@@ -627,17 +627,10 @@ class ArenaLanHostServer(
             val participants = playersMap.values.toList()
             val sorted = when (match.gameType) {
                 ArenaGameType.SCHULTE_TABLE -> participants.sortedWith(
-                    compareByDescending<ArenaPlayer> { it.matchFinished }
-                        .thenBy {
-                            if (it.matchFinished) {
-                                val raw = it.matchFinishTimeMs ?: match.durationLimitMs
-                                SchulteTableEngine.effectiveTimeMs(raw, it.mistakeCount)
-                            } else {
-                                Long.MAX_VALUE
-                            }
-                        }
+                    compareByDescending<ArenaPlayer> { it.matchScore }
+                        .thenBy { it.mistakeCount }
                         .thenByDescending { it.progressFraction }
-                        .thenByDescending { it.matchScore }
+                        .thenBy { it.matchFinishTimeMs ?: Long.MAX_VALUE }
                 )
                 ArenaGameType.BLOCK_MEMORY -> participants.sortedWith(
                     compareByDescending<ArenaPlayer> { it.matchScore }
@@ -665,13 +658,7 @@ class ArenaLanHostServer(
 
                 val metric = when (match.gameType) {
                     ArenaGameType.SCHULTE_TABLE -> {
-                        val totalCells = SchulteTableEngine.totalCells(match.schulteGridSize)
-                        if (player.matchFinished && player.matchFinishTimeMs != null) {
-                            val eff = SchulteTableEngine.effectiveTimeMs(player.matchFinishTimeMs, player.mistakeCount)
-                            "${SchulteTableEngine.formatDurationSeconds(eff)} • ${player.mistakeCount} err"
-                        } else {
-                            player.liveStatusText.ifBlank { "${(player.progressFraction * totalCells).toInt()}/$totalCells" }
-                        }
+                        player.liveStatusText.ifBlank { "${player.matchScore} pts" }
                     }
                     ArenaGameType.BLOCK_MEMORY, ArenaGameType.CODING_SPRINT -> {
                         player.liveStatusText.ifBlank { "${player.matchScore} pts" }

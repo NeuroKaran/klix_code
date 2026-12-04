@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -104,44 +105,80 @@ class ArenaViewModelTest {
     @Test
     fun testSoloSchulteTableCompletionUpdatesRealRankings() = runBlocking {
         val vm = createViewModel(dummyExecutionProvider())
-        vm.startChallenge(ArenaGameType.SCHULTE_TABLE, countdownSecondsOverride = 1)
-
-        val countdown = waitForGameState<ActiveArenaGameState.Countdown>(vm)
-        assertEquals(ArenaGameType.SCHULTE_TABLE, countdown.gameType)
-
-        val playing = waitForGameState<ActiveArenaGameState.SchultePlaying>(vm)
-        assertEquals(25, playing.boardNumbers.size)
-
-        // Tap wrong number first (2 instead of 1)
-        vm.onSchulteCellTap(2)
-        val afterMistake = vm.uiState.value.activeGame as ActiveArenaGameState.SchultePlaying
-        assertEquals(1, afterMistake.mistakes)
-        assertEquals(1, afterMistake.nextTarget)
-
-        // Complete 1..25
-        for (n in 1..SchulteTableEngine.TOTAL_CELLS) {
-            vm.onSchulteCellTap(n)
+        val cues = mutableListOf<ArenaViewModel.ArenaAudioCue>()
+        val cueJob = launch(Dispatchers.Unconfined) {
+            vm.audioCues.collect { cues.add(it) }
         }
+        try {
+            vm.startChallenge(
+                ArenaGameType.SCHULTE_TABLE,
+                countdownSecondsOverride = 1,
+                durationLimitMsOverride = 450L
+            )
 
-        val results = waitForGameState<ActiveArenaGameState.MatchResults>(vm)
-        assertEquals(ArenaGameType.SCHULTE_TABLE, results.gameType)
-        assertTrue(results.isNewPersonalBest)
-        assertEquals(1, results.placements.size)
-        assertTrue(results.placements.first().scoreEarned > 0)
+            val countdown = waitForGameState<ActiveArenaGameState.Countdown>(vm)
+            assertEquals(ArenaGameType.SCHULTE_TABLE, countdown.gameType)
 
-        val rankings = vm.uiState.value.rankings
-        assertEquals(1, rankings.stats.matchesPlayed)
-        assertNotNull(rankings.stats.bestSchulteTimeMs)
-        assertTrue(rankings.stats.totalArenaPoints > 0)
-        assertEquals(1, rankings.peerStandings.size)
+            val playing = waitForGameState<ActiveArenaGameState.SchultePlaying>(vm)
+            assertEquals(25, playing.boardNumbers.size)
+            assertEquals(1, playing.tableNumber)
+            assertEquals(0, playing.tablesSolved)
+
+            // Tap wrong number first (2 instead of 1)
+            vm.onSchulteCellTap(2)
+            val afterMistake = vm.uiState.value.activeGame as ActiveArenaGameState.SchultePlaying
+            assertEquals(1, afterMistake.mistakes)
+            assertEquals(1, afterMistake.nextTarget)
+
+            // Complete Table #1 (1..25) — advances immediately to Table #2 while timer runs
+            for (n in 1..SchulteTableEngine.TOTAL_CELLS) {
+                vm.onSchulteCellTap(n)
+            }
+            val midSprint = vm.uiState.value.activeGame as ActiveArenaGameState.SchultePlaying
+            assertEquals(1, midSprint.tablesSolved)
+            assertEquals(2, midSprint.tableNumber)
+            assertTrue(midSprint.score > 0)
+            assertFalse(midSprint.finished)
+
+            // Start Table #2 partially before timer ends
+            vm.onSchulteCellTap(1)
+            vm.onSchulteCellTap(2)
+
+            val results = waitForGameState<ActiveArenaGameState.MatchResults>(vm)
+            assertEquals(ArenaGameType.SCHULTE_TABLE, results.gameType)
+            assertTrue(results.isNewPersonalBest)
+            assertEquals(1, results.placements.size)
+            assertTrue(results.placements.first().scoreEarned > midSprint.score)
+
+            val rankings = vm.uiState.value.rankings
+            assertEquals(1, rankings.stats.matchesPlayed)
+            assertEquals(1, rankings.stats.bestSchulteTablesSolved)
+            assertNotNull(rankings.stats.bestSchulteTimeMs)
+            assertTrue(rankings.stats.totalArenaPoints > 0)
+            assertEquals(1, rankings.peerStandings.size)
+
+            val events = cues.map { it.event }
+            assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.ARENA_GO))
+            assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.ERROR))
+            assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.TILE_POP))
+            assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.ROUND_CLEAR))
+            assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.CELEBRATION))
+        } finally {
+            cueJob.cancel()
+        }
     }
 
     @Test
     fun testSoloSchulte2x2And3x3CompletionAndSeparateBests() = runBlocking {
         val vm = createViewModel(dummyExecutionProvider())
 
-        // Play 2x2
-        vm.startChallenge(ArenaGameType.SCHULTE_TABLE, schulteGridSize = 2, countdownSecondsOverride = 0)
+        // Play 2x2 1-min sprint (short override for unit test): solve 1 table
+        vm.startChallenge(
+            ArenaGameType.SCHULTE_TABLE,
+            schulteGridSize = 2,
+            countdownSecondsOverride = 0,
+            durationLimitMsOverride = 300L
+        )
         val playing2x2 = waitForGameState<ActiveArenaGameState.SchultePlaying>(vm)
         assertEquals(2, playing2x2.gridSize)
         assertEquals(4, playing2x2.totalCells)
@@ -153,61 +190,85 @@ class ArenaViewModelTest {
         assertEquals(2, res2x2.schulteGridSize)
         assertTrue(res2x2.isNewPersonalBest)
         assertNotNull(vm.uiState.value.rankings.stats.bestSchulte2x2TimeMs)
+        assertEquals(1, vm.uiState.value.rankings.stats.bestSchulteTablesSolved)
 
-        // Play 3x3
+        // Play 3x3 sprint: solve 2 tables before timeout
         vm.dismissMatchResults()
-        vm.startChallenge(ArenaGameType.SCHULTE_TABLE, schulteGridSize = 3, countdownSecondsOverride = 0)
+        vm.startChallenge(
+            ArenaGameType.SCHULTE_TABLE,
+            schulteGridSize = 3,
+            countdownSecondsOverride = 0,
+            durationLimitMsOverride = 350L
+        )
         val playing3x3 = waitForGameState<ActiveArenaGameState.SchultePlaying>(vm)
         assertEquals(3, playing3x3.gridSize)
         assertEquals(9, playing3x3.totalCells)
         assertEquals(9, playing3x3.boardNumbers.size)
-        for (n in 1..9) {
-            vm.onSchulteCellTap(n)
+        repeat(2) {
+            for (n in 1..9) {
+                vm.onSchulteCellTap(n)
+            }
         }
         val res3x3 = waitForGameState<ActiveArenaGameState.MatchResults>(vm)
         assertEquals(3, res3x3.schulteGridSize)
         assertTrue(res3x3.isNewPersonalBest)
         assertNotNull(vm.uiState.value.rankings.stats.bestSchulte3x3TimeMs)
+        assertEquals(2, vm.uiState.value.rankings.stats.bestSchulteTablesSolved)
     }
 
     @Test
     fun testSoloBlockMemoryRoundAdvanceAndLifeLoss() = runBlocking {
         val vm = createViewModel(dummyExecutionProvider())
-        vm.startChallenge(ArenaGameType.BLOCK_MEMORY, countdownSecondsOverride = 0)
+        val cues = mutableListOf<ArenaViewModel.ArenaAudioCue>()
+        val cueJob = launch(Dispatchers.Unconfined) {
+            vm.audioCues.collect { cues.add(it) }
+        }
+        try {
+            vm.startChallenge(ArenaGameType.BLOCK_MEMORY, countdownSecondsOverride = 0)
 
-        waitForGameState<ActiveArenaGameState.BlockMemoryPlaying>(vm)
-        // Wait for memorize window (1500ms) to end
-        withTimeout(6_000L) {
-            while ((vm.uiState.value.activeGame as? ActiveArenaGameState.BlockMemoryPlaying)?.isMemorizingPhase == true) {
-                delay(50L)
+            waitForGameState<ActiveArenaGameState.BlockMemoryPlaying>(vm)
+            // Wait for memorize window (1500ms) to end
+            withTimeout(6_000L) {
+                while ((vm.uiState.value.activeGame as? ActiveArenaGameState.BlockMemoryPlaying)?.isMemorizingPhase == true) {
+                    delay(50L)
+                }
             }
-        }
 
-        val recallState = vm.uiState.value.activeGame as ActiveArenaGameState.BlockMemoryPlaying
-        // Tap all target indices in round 1
-        recallState.targetIndices.forEach { idx ->
-            vm.onBlockMemoryCellTap(idx)
-        }
-
-        val round2 = vm.uiState.value.activeGame as ActiveArenaGameState.BlockMemoryPlaying
-        assertEquals(2, round2.round)
-        assertTrue(round2.score > 0)
-
-        // Wait for round 2 memorize window then lose all 3 lives to end game
-        withTimeout(6_000L) {
-            while ((vm.uiState.value.activeGame as? ActiveArenaGameState.BlockMemoryPlaying)?.isMemorizingPhase == true) {
-                delay(50L)
+            val recallState = vm.uiState.value.activeGame as ActiveArenaGameState.BlockMemoryPlaying
+            // Tap all target indices in round 1
+            recallState.targetIndices.forEach { idx ->
+                vm.onBlockMemoryCellTap(idx)
             }
-        }
-        val r2Recall = vm.uiState.value.activeGame as ActiveArenaGameState.BlockMemoryPlaying
-        val nonTarget = (0 until r2Recall.gridDimension * r2Recall.gridDimension).first { !r2Recall.targetIndices.contains(it) }
-        repeat(3) {
-            vm.onBlockMemoryCellTap(nonTarget)
-        }
 
-        val results = waitForGameState<ActiveArenaGameState.MatchResults>(vm)
-        assertEquals(ArenaGameType.BLOCK_MEMORY, results.gameType)
-        assertEquals(2, vm.uiState.value.rankings.stats.bestBlockMemoryLevel)
+            val round2 = vm.uiState.value.activeGame as ActiveArenaGameState.BlockMemoryPlaying
+            assertEquals(2, round2.round)
+            assertTrue(round2.score > 0)
+
+            // Wait for round 2 memorize window then lose all 3 lives to end game
+            withTimeout(6_000L) {
+                while ((vm.uiState.value.activeGame as? ActiveArenaGameState.BlockMemoryPlaying)?.isMemorizingPhase == true) {
+                    delay(50L)
+                }
+            }
+            val r2Recall = vm.uiState.value.activeGame as ActiveArenaGameState.BlockMemoryPlaying
+            val nonTarget = (0 until r2Recall.gridDimension * r2Recall.gridDimension).first { !r2Recall.targetIndices.contains(it) }
+            repeat(3) {
+                vm.onBlockMemoryCellTap(nonTarget)
+            }
+
+            val results = waitForGameState<ActiveArenaGameState.MatchResults>(vm)
+            assertEquals(ArenaGameType.BLOCK_MEMORY, results.gameType)
+            assertEquals(2, vm.uiState.value.rankings.stats.bestBlockMemoryLevel)
+
+            val events = cues.map { it.event }
+            assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.MEMORY_REVEAL))
+            assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.NAV_TAB))
+            assertEquals(recallState.targetIndices.size, events.count { it == com.klix.code.ui.feedback.KlixFeedbackEvent.TILE_POP })
+            assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.ROUND_CLEAR))
+            assertEquals(3, events.count { it == com.klix.code.ui.feedback.KlixFeedbackEvent.ERROR })
+        } finally {
+            cueJob.cancel()
+        }
     }
 
     @Test

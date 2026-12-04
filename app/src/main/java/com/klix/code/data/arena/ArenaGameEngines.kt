@@ -9,7 +9,7 @@ object SchulteTableEngine {
     const val TOTAL_CELLS = GRID_SIZE * GRID_SIZE
     val SUPPORTED_GRID_SIZES = listOf(2, 3, 5)
     const val MISTAKE_PENALTY_MS = 1_000L
-    const val DURATION_LIMIT_MS = 120_000L
+    const val DURATION_LIMIT_MS = 60_000L
 
     fun sanitizedGridSize(gridSize: Int): Int =
         if (gridSize in SUPPORTED_GRID_SIZES) gridSize else DEFAULT_GRID_SIZE
@@ -19,10 +19,19 @@ object SchulteTableEngine {
         return size * size
     }
 
-    fun generateBoard(seed: Long, gridSize: Int = DEFAULT_GRID_SIZE): List<Int> {
+    fun generateBoard(
+        seed: Long,
+        gridSize: Int = DEFAULT_GRID_SIZE,
+        tableNumber: Int = 1
+    ): List<Int> {
         val total = totalCells(gridSize)
         val numbers = (1..total).toMutableList()
-        val rng = Random(seed)
+        val effectiveSeed = if (tableNumber <= 1) {
+            seed
+        } else {
+            seed xor (tableNumber.toLong() * -7046029254386353131L)
+        }
+        val rng = Random(effectiveSeed)
         for (i in numbers.lastIndex downTo 1) {
             val j = rng.nextInt(i + 1)
             val tmp = numbers[i]
@@ -30,6 +39,38 @@ object SchulteTableEngine {
             numbers[j] = tmp
         }
         return numbers
+    }
+
+    fun computeTablePoints(
+        gridSize: Int = DEFAULT_GRID_SIZE,
+        tableElapsedMs: Long = 0L,
+        tableMistakes: Int = 0
+    ): Int {
+        val size = sanitizedGridSize(gridSize)
+        val safeMs = tableElapsedMs.coerceAtLeast(0L)
+        val safeMistakes = tableMistakes.coerceAtLeast(0)
+        return when (size) {
+            2 -> {
+                val speed = (25 - (safeMs / 350.0).toInt()).coerceIn(0, 25)
+                (40 + speed - safeMistakes * 5).coerceAtLeast(15)
+            }
+            3 -> {
+                val speed = (45 - (safeMs / 450.0).toInt()).coerceIn(0, 45)
+                (90 + speed - safeMistakes * 8).coerceAtLeast(30)
+            }
+            else -> {
+                val speed = (120 - (safeMs / 400.0).toInt()).coerceIn(0, 120)
+                (220 + speed - safeMistakes * 10).coerceAtLeast(80)
+            }
+        }
+    }
+
+    fun computePartialTablePoints(
+        completedCount: Int,
+        tableMistakes: Int = 0
+    ): Int {
+        if (completedCount <= 0) return 0
+        return (completedCount * 3 - tableMistakes.coerceAtLeast(0) * 2).coerceAtLeast(5)
     }
 
     fun effectiveTimeMs(rawElapsedMs: Long, mistakes: Int): Long {

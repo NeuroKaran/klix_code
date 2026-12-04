@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import com.klix.code.R
 import com.klix.code.data.sandbox.SandboxStatus
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.terminal.TerminalColors
 import com.klix.code.ui.terminal.TerminalLine
 import com.klix.code.ui.terminal.TerminalTab
@@ -119,6 +120,7 @@ fun TerminalView(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
     val tabs by viewModel.tabs.collectAsState()
     val activeTabId by viewModel.activeTerminalId.collectAsState()
     val lines by viewModel.terminalLines.collectAsState()
@@ -132,10 +134,12 @@ fun TerminalView(
 
     val submitCurrentInput: () -> Unit = {
         if (isExecuting) {
+            feedback.agentSend()
             viewModel.sendInput(inputCommand)
             inputCommand = ""
             viewModel.setInputDraft("", activeTabId)
         } else if (inputCommand.isNotBlank()) {
+            feedback.agentSend()
             viewModel.executeCommand(inputCommand)
             inputCommand = ""
             viewModel.setInputDraft("", activeTabId)
@@ -240,7 +244,10 @@ fun TerminalView(
                             color = if (isActive) (if (isDark) Color(0xFFD5FB66) else Color(0xFF84CC16)) else KlixBorderHairline,
                             shape = RoundedCornerShape(19.dp)
                         )
-                        .clickable { viewModel.selectTerminal(tab.id) }
+                        .clickable {
+                            if (tab.id != activeTabId) feedback.tabSwitch() else feedback.softTap()
+                            viewModel.selectTerminal(tab.id)
+                        }
                         .pressEffect(0.95f)
                         .padding(start = 12.dp, end = if (isCloseable) 8.dp else 12.dp),
                     contentAlignment = Alignment.Center
@@ -267,7 +274,10 @@ fun TerminalView(
                                 modifier = Modifier
                                     .size(20.dp)
                                     .clip(CircleShape)
-                                    .clickable { viewModel.closeTerminal(tab.id) }
+                                    .clickable {
+                                        feedback.sheetClose()
+                                        viewModel.closeTerminal(tab.id)
+                                    }
                                     .pressEffect(0.85f),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -290,7 +300,10 @@ fun TerminalView(
                     .clip(RoundedCornerShape(19.dp))
                     .background(if (isDark) Color(0xFF121521) else Color(0xFFE2EDF7))
                     .border(1.dp, KlixBorderHairline, RoundedCornerShape(19.dp))
-                    .clickable { viewModel.addNewTerminal() }
+                    .clickable {
+                        feedback.softTap()
+                        viewModel.addNewTerminal()
+                    }
                     .pressEffect(0.95f)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
@@ -434,7 +447,10 @@ fun TerminalView(
                 ShortcutKeycap(
                     label = "+ TERM",
                     isHighlight = true,
-                    onClick = { viewModel.addNewTerminal() }
+                    onClick = {
+                        feedback.softTap()
+                        viewModel.addNewTerminal()
+                    }
                 )
 
                 // Key 2: ESC
@@ -442,6 +458,7 @@ fun TerminalView(
                     label = "ESC",
                     isHighlight = false,
                     onClick = {
+                        feedback.keyTick()
                         if (isExecuting) {
                             viewModel.sendRawBytes(byteArrayOf(0x1B))
                         }
@@ -453,6 +470,7 @@ fun TerminalView(
                     label = "TAB",
                     isHighlight = false,
                     onClick = {
+                        feedback.keyTick()
                         inputCommand += "    "
                         viewModel.setInputDraft(inputCommand, activeTabId)
                     }
@@ -462,7 +480,10 @@ fun TerminalView(
                 ShortcutKeycap(
                     label = "CTRL-C",
                     isHighlight = false,
-                    onClick = { viewModel.cancelExecution() }
+                    onClick = {
+                        feedback.toggle(false)
+                        viewModel.cancelExecution()
+                    }
                 )
 
                 // Key 5: ↑
@@ -470,6 +491,7 @@ fun TerminalView(
                     label = "↑",
                     isHighlight = false,
                     onClick = {
+                        feedback.keyTick(pitchScale = 1.04f)
                         viewModel.getPreviousHistory()?.let {
                             inputCommand = it
                             viewModel.setInputDraft(it, activeTabId)
@@ -482,6 +504,7 @@ fun TerminalView(
                     label = "↓",
                     isHighlight = false,
                     onClick = {
+                        feedback.keyTick(pitchScale = 0.96f)
                         viewModel.getNextHistory()?.let {
                             inputCommand = it
                             viewModel.setInputDraft(it, activeTabId)
@@ -534,9 +557,11 @@ fun TerminalView(
                 value = inputCommand,
                 onValueChange = { updated ->
                     if (updated.endsWith("\n") && updated.length == inputCommand.length + 1) {
+                        feedback.mechEnter()
                         submitCurrentInput()
                     } else {
                         val cleaned = updated.replace("\r", "").replace("\n", "")
+                        feedback.typeDiff(inputCommand, cleaned)
                         inputCommand = cleaned
                         viewModel.setInputDraft(cleaned, activeTabId)
                     }
@@ -550,6 +575,7 @@ fun TerminalView(
                             (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
                             !event.isShiftPressed
                         ) {
+                            feedback.mechEnter()
                             submitCurrentInput()
                             true
                         } else {
@@ -617,7 +643,10 @@ fun TerminalView(
                             .clip(CircleShape)
                             .background(Color(0xFFEF4444))
                             .pressEffect(0.92f)
-                            .clickable { viewModel.cancelExecution() },
+                            .clickable {
+                                feedback.toggle(false)
+                                viewModel.cancelExecution()
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -705,6 +734,7 @@ private fun TerminalRenameDialog(
     onDismiss: () -> Unit
 ) {
     var renameInput by remember { mutableStateOf(initialName) }
+    val feedback = rememberKlixFeedback()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -718,7 +748,10 @@ private fun TerminalRenameDialog(
         text = {
             OutlinedTextField(
                 value = renameInput,
-                onValueChange = { renameInput = it },
+                onValueChange = {
+                    feedback.typeDiff(renameInput, it)
+                    renameInput = it
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

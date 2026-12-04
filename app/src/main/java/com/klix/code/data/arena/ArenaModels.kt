@@ -21,8 +21,8 @@ enum class ArenaGameType(
     SCHULTE_TABLE(
         id = "schulte_table",
         title = "Schulte Table",
-        badge = "Speed",
-        subtitle = "2×2, 3×3 & 5×5 focus sprint"
+        badge = "1 Min",
+        subtitle = "Solve max tables in 60s"
     );
 
     companion object {
@@ -130,6 +130,7 @@ data class ArenaPlayerStats(
     val bestSchulteTimeMs: Long? = null,
     val bestSchulte2x2TimeMs: Long? = null,
     val bestSchulte3x3TimeMs: Long? = null,
+    val bestSchulteTablesSolved: Int = 0,
     val bestBlockMemoryLevel: Int = 0,
     val bestBlockMemoryScore: Int = 0,
     val codingSprintsSolved: Int = 0,

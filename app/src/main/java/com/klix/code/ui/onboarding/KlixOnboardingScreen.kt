@@ -49,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.klix.code.data.sandbox.SandboxManager
 import com.klix.code.data.security.KeyManager
 import com.klix.code.data.security.KeyManagerImpl
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import kotlinx.coroutines.delay
 
 @Composable
@@ -61,6 +62,7 @@ fun KlixOnboardingScreen(
     onboardingViewModel: OnboardingViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val feedback = rememberKlixFeedback()
     var currentPage by rememberSaveable { mutableIntStateOf(0) }
     var isCtaReady by remember { mutableStateOf(true) }
 
@@ -95,6 +97,7 @@ fun KlixOnboardingScreen(
     val goToPage: (Int) -> Unit = { target ->
         val clamped = target.coerceIn(0, 3)
         if (clamped != currentPage) {
+            if (clamped > currentPage) feedback.sheetOpen() else feedback.sheetClose()
             currentPage = clamped
         }
     }
@@ -244,19 +247,29 @@ fun KlixOnboardingScreen(
                             1 -> onboardingViewModel.installSelectedPackages(
                                 context = context,
                                 sandboxManager = sandboxManager,
-                                onSuccess = { goToPage(2) }
+                                onSuccess = {
+                                    feedback.success()
+                                    goToPage(2)
+                                }
                             )
-                            2 -> onboardingViewModel.setShowKeyInputDialog(true)
-                            3 -> onboardingViewModel.completeOnboarding(
-                                context = context,
-                                onComplete = onComplete
-                            )
+                            2 -> {
+                                feedback.sheetOpen()
+                                onboardingViewModel.setShowKeyInputDialog(true)
+                            }
+                            3 -> {
+                                feedback.celebration()
+                                onboardingViewModel.completeOnboarding(
+                                    context = context,
+                                    onComplete = onComplete
+                                )
+                            }
                         }
                     },
                     isLoading = currentPage == 1 && isInstalling,
                     backgroundColor = OnboardingColors.ObsidianInk,
                     contentColor = OnboardingColors.WhitePure,
-                    chevronAccentColor = OnboardingColors.LimeAccent
+                    chevronAccentColor = OnboardingColors.LimeAccent,
+                    feedbackEvent = null
                 )
 
                 AnimatedVisibility(
@@ -303,9 +316,11 @@ fun KlixOnboardingScreen(
                 initialKey = keyManager.getApiKey(selectedProvider) ?: apiKeyInput,
                 isDark = isDark,
                 onDismiss = {
+                    feedback.sheetClose()
                     onboardingViewModel.setShowKeyInputDialog(false)
                 },
                 onSave = { enteredKey ->
+                    feedback.success()
                     onboardingViewModel.setApiKeyInput(enteredKey)
                     onboardingViewModel.saveProviderAndKey(
                         context = context,

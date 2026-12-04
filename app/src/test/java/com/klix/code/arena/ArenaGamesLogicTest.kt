@@ -107,5 +107,24 @@ class ArenaGamesLogicTest {
         assertEquals(25, ArenaPlacementScoring.placementBonus(rank = 3, totalPlayers = 3))
         assertEquals(0, ArenaPlacementScoring.placementBonus(rank = 4, totalPlayers = 4))
     }
+
+    @Test
+    fun testSchulteOneMinuteTimerLimitAndMultiTableBoards() {
+        assertEquals(60_000L, SchulteTableEngine.DURATION_LIMIT_MS)
+
+        val table1A = SchulteTableEngine.generateBoard(seed = 4242L, gridSize = 3, tableNumber = 1)
+        val table1B = SchulteTableEngine.generateBoard(seed = 4242L, gridSize = 3, tableNumber = 1)
+        val table2 = SchulteTableEngine.generateBoard(seed = 4242L, gridSize = 3, tableNumber = 2)
+
+        assertEquals(table1A, table1B)
+        assertNotEquals(table1A, table2)
+        assertEquals((1..9).toSet(), table2.toSet())
+
+        val pts5 = SchulteTableEngine.computeTablePoints(gridSize = 5, tableElapsedMs = 12_000L, tableMistakes = 0)
+        val pts2 = SchulteTableEngine.computeTablePoints(gridSize = 2, tableElapsedMs = 2_000L, tableMistakes = 0)
+        assertTrue(pts5 > pts2)
+        assertTrue(SchulteTableEngine.computePartialTablePoints(completedCount = 3, tableMistakes = 0) > 0)
+        assertEquals(0, SchulteTableEngine.computePartialTablePoints(completedCount = 0, tableMistakes = 2))
+    }
 }
 

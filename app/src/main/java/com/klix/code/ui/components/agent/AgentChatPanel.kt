@@ -156,6 +156,7 @@ import com.klix.code.ui.components.glass.GlassButton
 import com.klix.code.ui.components.glass.GlassBadge
 import com.klix.code.ui.components.glass.glassBorder
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.GlassSurfaceColor
 import com.klix.code.ui.theme.GlassSurfaceElevatedColor
 import com.klix.code.ui.theme.GlassSurfacePillColor
@@ -249,6 +250,7 @@ fun AgentChatPanel(
 
     val activeSession = sessions.find { it.id == activeSessionId } ?: sessions.firstOrNull()
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
 
     // Auto-scroll on new messages or status changes
     LaunchedEffect(messages.size, status) {
@@ -340,7 +342,10 @@ fun AgentChatPanel(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .pressEffect(0.96f)
-                            .clickable { showModelMenu = true }
+                            .clickable {
+                                feedback.softTap()
+                                showModelMenu = true
+                            }
                             .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -447,6 +452,7 @@ fun AgentChatPanel(
                                     }
                                 },
                                 onClick = {
+                                    feedback.navTab()
                                     showModelMenu = false
                                     onSelectModel(model.id)
                                 }
@@ -496,7 +502,10 @@ fun AgentChatPanel(
                         .background(KlixSurfaceCardItem)
                         .border(1.dp, KlixBorderHairline, CircleShape)
                         .pressEffect(0.95f)
-                        .clickable { showSessionSheet = true }
+                        .clickable {
+                            feedback.sheetOpen()
+                            showSessionSheet = true
+                        }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Row(
@@ -556,6 +565,7 @@ fun AgentChatPanel(
             if (messages.isEmpty()) {
                 EmptyAgentState(
                     onSelectSuggestion = { suggestion ->
+                        feedback.softTap()
                         promptInput = TextFieldValue(
                             text = suggestion,
                             selection = TextRange(suggestion.length)
@@ -724,6 +734,7 @@ fun AgentChatPanel(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
+                                    feedback.keyTick()
                                     val currentText = promptInput.text
                                     val sel = promptInput.selection.end
                                     val before = currentText.take(sel)
@@ -777,6 +788,7 @@ fun AgentChatPanel(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
+                                    feedback.keyTick()
                                     val currentText = promptInput.text
                                     val sel = promptInput.selection.end
                                     val before = currentText.take(sel)
@@ -886,6 +898,7 @@ fun AgentChatPanel(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
+                                        feedback.keyTick()
                                         // Replace the current @query with @item.path
                                         val before = textBeforeCursor.substring(0, lastAtIndex)
                                         val after = promptInput.text.substring(cursor)
@@ -1029,6 +1042,7 @@ fun AgentChatPanel(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
+                                        feedback.keyTick()
                                         // Replace current /query with /command
                                         val before = textBeforeCursor.substring(0, lastSlashIndex)
                                         val after = promptInput.text.substring(cursor)
@@ -1123,7 +1137,10 @@ fun AgentChatPanel(
             ) {
                 BasicTextField(
                     value = promptInput,
-                    onValueChange = { promptInput = it },
+                    onValueChange = {
+                        feedback.typeDiff(promptInput.text, it.text)
+                        promptInput = it
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(if (isComposerExpanded) Alignment.TopStart else Alignment.CenterStart)
@@ -1185,7 +1202,10 @@ fun AgentChatPanel(
                             }
                         )
                         .pressEffect(0.92f)
-                        .clickable { showComposerMenu = !showComposerMenu },
+                        .clickable {
+                            feedback.softTap()
+                            showComposerMenu = !showComposerMenu
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -1228,6 +1248,7 @@ fun AgentChatPanel(
                             .pressEffect(0.92f)
                             .clickable(enabled = hasInput) {
                                 if (hasInput) {
+                                    feedback.agentSend()
                                     onSendPrompt(promptInput.text.trim())
                                     promptInput = TextFieldValue("")
                                 }
@@ -1442,6 +1463,7 @@ fun AgentChatPanel(
                                         isHighlighted = isHighlighted,
                                         isActive = (s.id == activeSessionId),
                                         onClick = {
+                                            feedback.navTab()
                                             onSwitchSession(s.id)
                                             showSessionSheet = false
                                         },
@@ -1479,7 +1501,10 @@ fun AgentChatPanel(
             text = {
                 OutlinedTextField(
                     value = renameTitleInput,
-                    onValueChange = { renameTitleInput = it },
+                    onValueChange = {
+                        feedback.typeDiff(renameTitleInput, it)
+                        renameTitleInput = it
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(

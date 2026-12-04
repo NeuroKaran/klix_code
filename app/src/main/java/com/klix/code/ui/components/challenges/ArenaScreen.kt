@@ -71,6 +71,7 @@ import com.klix.code.data.arena.ArenaRankingsState
 import com.klix.code.data.arena.ArenaSprintCatalog
 import com.klix.code.data.arena.SchulteTableEngine
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixBgRootGradient
 import com.klix.code.ui.theme.KlixInkPrimary
 import com.klix.code.ui.theme.KlixInkSecondary
@@ -101,6 +102,7 @@ fun ArenaScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
 
     var showHostDialog by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
@@ -111,6 +113,12 @@ fun ArenaScreen(
 
     LaunchedEffect(Unit) {
         viewModel.refreshNetworkStatus()
+    }
+
+    LaunchedEffect(viewModel, feedback) {
+        viewModel.audioCues.collect { cue ->
+            feedback.perform(cue.event, pitchScale = cue.pitchScale)
+        }
     }
 
     // Automatically dismiss Join dialog once client successfully joins a room
@@ -271,7 +279,10 @@ fun ArenaScreen(
                 ArenaLiveScoreboardCard(
                     uiState = uiState,
                     selectedTab = selectedScoreboardTab,
-                    onSelectTab = { selectedScoreboardTab = it },
+                    onSelectTab = {
+                        if (selectedScoreboardTab != it) feedback.tabSwitch()
+                        selectedScoreboardTab = it
+                    },
                     isDark = isDark,
                     onRoomBadgeClick = {
                         when (uiState.connectionMode) {
@@ -308,7 +319,10 @@ fun ArenaScreen(
                             gameType = gameType,
                             personalBestPill = personalBestText,
                             isDark = isDark,
-                            onClick = { selectedChallengeForLaunch = gameType }
+                            onClick = {
+                                feedback.softTap()
+                                selectedChallengeForLaunch = gameType
+                            }
                         )
                     }
                 }
@@ -319,6 +333,7 @@ fun ArenaScreen(
                 uiState = uiState,
                 isDark = isDark,
                 onHostClick = {
+                    feedback.softTap()
                     if (uiState.connectionMode == ArenaConnectionMode.HOST) {
                         showHostDialog = true
                     } else {
@@ -326,9 +341,18 @@ fun ArenaScreen(
                         showHostDialog = true
                     }
                 },
-                onJoinHotspotClick = { showJoinDialog = true },
-                onToggleReady = viewModel::toggleLocalReady,
-                onLeaveRoom = { showLeaveRoomConfirm = true }
+                onJoinHotspotClick = {
+                    feedback.sheetOpen()
+                    showJoinDialog = true
+                },
+                onToggleReady = {
+                    feedback.toggle(true)
+                    viewModel.toggleLocalReady()
+                },
+                onLeaveRoom = {
+                    feedback.softTap()
+                    showLeaveRoomConfirm = true
+                }
             )
         }
     }
@@ -483,6 +507,7 @@ fun ArenaScreen(
             uiState = uiState,
             isDark = isDark,
             onStart = { selectedCodingId, selectedSchulteGrid ->
+                feedback.softTap()
                 selectedChallengeForLaunch = null
                 viewModel.startChallenge(
                     gameType = gameType,
@@ -512,6 +537,7 @@ private fun ArenaTopBar(
 ) {
     val pillBg = if (isDark) Color(0xFF1E2638) else Color.White
     val isInRoom = uiState.connectionMode != ArenaConnectionMode.SOLO
+    val feedback = rememberKlixFeedback()
 
     Box(
         modifier = Modifier
@@ -530,7 +556,10 @@ private fun ArenaTopBar(
                 )
                 .clip(CircleShape)
                 .background(pillBg)
-                .clickable(onClick = onBackClick)
+                .clickable {
+                    feedback.sheetClose()
+                    onBackClick()
+                }
                 .pressEffect(0.92f),
             contentAlignment = Alignment.Center
         ) {
@@ -1368,7 +1397,7 @@ private fun ArenaChallengeLaunchDialog(
 
                 if (gameType == ArenaGameType.SCHULTE_TABLE && !isClient) {
                     Text(
-                        text = "SELECT GRID SIZE",
+                        text = "1:00 TIMER • CHOOSE GRID SIZE",
                         style = KlixTypography.caption.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
                         color = KlixInkSecondary
                     )
@@ -1505,6 +1534,10 @@ private fun ChallengePickChip(
 }
 
 private fun bestSchulteRankingsDisplay(stats: com.klix.code.data.arena.ArenaPlayerStats): String {
+    if (stats.bestSchulteTablesSolved > 0) {
+        val word = if (stats.bestSchulteTablesSolved == 1) "table" else "tables"
+        return "${stats.bestSchulteTablesSolved} $word / 1m"
+    }
     stats.bestSchulteTimeMs?.let {
         return "5×5 ${SchulteTableEngine.formatDurationSeconds(it)}"
     }

@@ -190,6 +190,9 @@ import com.klix.code.ui.theme.CyanDimColor
 import com.klix.code.ui.theme.OnAccentPrimaryColor
 import io.sentry.Sentry
 import com.klix.code.data.telemetry.KlixTelemetry
+import com.klix.code.data.agent.harness.HarnessStatus
+import com.klix.code.ui.feedback.KlixFeedbackManager
+import com.klix.code.ui.feedback.rememberKlixFeedback
 
 class MainActivity : ComponentActivity() {
 
@@ -256,6 +259,7 @@ class MainActivity : ComponentActivity() {
             )
         )
         ThemeManager.init(applicationContext)
+        KlixFeedbackManager.init(applicationContext)
         lifecycleScope.launch(Dispatchers.IO) {
             StreakManager.refresh(applicationContext)
         }
@@ -270,6 +274,7 @@ class MainActivity : ComponentActivity() {
             KlixTheme {
                 val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
                 val scope = rememberCoroutineScope()
+                val feedback = rememberKlixFeedback()
 
                 val activeWorkspace by viewModel.activeWorkspace.collectAsState()
                 val allWorkspaces by viewModel.workspaces.collectAsState()
@@ -317,6 +322,13 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(terminalViewModel, activeWorkspaceDir) {
                     terminalViewModel.completedCommands.collect { completion ->
+                        if (isTerminalOpen && completion.executionTimeMs >= 800L) {
+                            if (completion.exitCode == 0) {
+                                feedback.success()
+                            } else {
+                                feedback.error()
+                            }
+                        }
                         challengeViewModel.onTerminalCommandCompleted(
                             command = completion.command,
                             workingDir = completion.workingDir,
@@ -331,6 +343,25 @@ class MainActivity : ComponentActivity() {
 
                 val agentMessages by agentViewModel.messages.collectAsState()
                 val agentStatus by agentViewModel.status.collectAsState()
+                var previousAgentStatus by remember { mutableStateOf(agentStatus) }
+                LaunchedEffect(agentStatus, isAgentPanelOpen) {
+                    val wasBusy = previousAgentStatus == HarnessStatus.THINKING ||
+                        previousAgentStatus == HarnessStatus.EXECUTING_TOOL
+                    if (wasBusy && isAgentPanelOpen) {
+                        when (agentStatus) {
+                            HarnessStatus.AWAITING_APPROVAL,
+                            HarnessStatus.COMPLETED -> feedback.agentReply()
+                            HarnessStatus.ERROR -> feedback.error()
+                            else -> Unit
+                        }
+                    }
+                    previousAgentStatus = agentStatus
+                }
+                LaunchedEffect(challengeRewardEvent) {
+                    if (challengeRewardEvent != null) {
+                        feedback.celebration()
+                    }
+                }
                 val agentStatusMessage by agentViewModel.statusMessage.collectAsState()
                 val agentPendingApproval by agentViewModel.pendingApproval.collectAsState()
                 val agentPromptTokens by agentViewModel.totalPromptTokens.collectAsState()
@@ -478,6 +509,7 @@ class MainActivity : ComponentActivity() {
                 val shouldHandleBack = (hasActiveOverlay || isInsideFile) && isOnboardingCompleted
 
                 BackHandler(enabled = shouldHandleBack) {
+                    feedback.sheetClose()
                     when {
                         pendingUnsavedTabToClose != null -> {
                             pendingUnsavedTabToClose = null
@@ -747,7 +779,13 @@ class MainActivity : ComponentActivity() {
                                                 .border(1.dp, KlixBorderHairline, RoundedCornerShape(10.dp))
                                                 .clickable {
                                                     scope.launch {
-                                                        if (drawerState.isClosed) drawerState.open() else drawerState.close()
+                                                        if (drawerState.isClosed) {
+                                                            feedback.sheetOpen()
+                                                            drawerState.open()
+                                                        } else {
+                                                            feedback.sheetClose()
+                                                            drawerState.close()
+                                                        }
                                                     }
                                                 }
                                                 .pressEffect(0.92f),
@@ -838,6 +876,7 @@ class MainActivity : ComponentActivity() {
                                                         }
 
                                                         activeTab?.let { tab ->
+                                                            feedback.agentSend()
                                                             if (tab.isModified) {
                                                                 viewModel.saveActiveTab {
                                                                     val savedTab = viewModel.openTabs.value.find { it.uri == tab.uri }
@@ -885,6 +924,7 @@ class MainActivity : ComponentActivity() {
                                                         shape = RoundedCornerShape(10.dp)
                                                     )
                                                     .clickable(enabled = isModified) {
+                                                        feedback.success()
                                                         viewModel.saveActiveTab()
                                                         StreakManager.recordActivityRun(applicationContext)
                                                     }
@@ -907,7 +947,10 @@ class MainActivity : ComponentActivity() {
                                                         .clip(RoundedCornerShape(10.dp))
                                                         .background(KlixSurfaceCardItem)
                                                         .border(1.dp, KlixBorderHairline, RoundedCornerShape(10.dp))
-                                                        .clickable { isOverflowMenuExpanded = true }
+                                                        .clickable {
+                                                            feedback.softTap()
+                                                            isOverflowMenuExpanded = true
+                                                        }
                                                         .pressEffect(0.92f),
                                                     contentAlignment = Alignment.Center
                                                 ) {
@@ -937,6 +980,7 @@ class MainActivity : ComponentActivity() {
                                                         },
                                                         onClick = {
                                                             isOverflowMenuExpanded = false
+                                                            if (!isAgentPanelOpen) feedback.sheetOpen() else feedback.sheetClose()
                                                             isAgentPanelOpen = !isAgentPanelOpen
                                                         }
                                                     )
@@ -954,6 +998,7 @@ class MainActivity : ComponentActivity() {
                                                         },
                                                         onClick = {
                                                             isOverflowMenuExpanded = false
+                                                            if (!isTerminalOpen) feedback.sheetOpen() else feedback.sheetClose()
                                                             isTerminalOpen = !isTerminalOpen
                                                         }
                                                     )
@@ -971,6 +1016,7 @@ class MainActivity : ComponentActivity() {
                                                         },
                                                         onClick = {
                                                             isOverflowMenuExpanded = false
+                                                            feedback.toggle(!isSearchOpen)
                                                             viewModel.toggleSearch()
                                                         }
                                                     )
@@ -988,6 +1034,7 @@ class MainActivity : ComponentActivity() {
                                                         },
                                                         onClick = {
                                                             isOverflowMenuExpanded = false
+                                                            feedback.toggle(!isWordWrap)
                                                             viewModel.toggleWordWrap()
                                                         }
                                                     )
@@ -1005,6 +1052,7 @@ class MainActivity : ComponentActivity() {
                                                         },
                                                     onClick = {
                                                         isOverflowMenuExpanded = false
+                                                        feedback.sheetOpen()
                                                         agentViewModel.toggleSettings()
                                                     }
                                                 )
@@ -1091,7 +1139,10 @@ class MainActivity : ComponentActivity() {
                                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
                                             IconButton(
-                                                onClick = { viewModel.zoomOut() },
+                                                onClick = {
+                                                    feedback.keyTick(pitchScale = 0.96f)
+                                                    viewModel.zoomOut()
+                                                },
                                                 modifier = Modifier
                                                     .size(24.dp)
                                                     .pressEffect(0.9f)
@@ -1112,7 +1163,10 @@ class MainActivity : ComponentActivity() {
                                             )
 
                                             IconButton(
-                                                onClick = { viewModel.zoomIn() },
+                                                onClick = {
+                                                    feedback.keyTick(pitchScale = 1.04f)
+                                                    viewModel.zoomIn()
+                                                },
                                                 modifier = Modifier
                                                     .size(24.dp)
                                                     .pressEffect(0.9f)
@@ -1313,10 +1367,17 @@ class MainActivity : ComponentActivity() {
                                     },
                                     streakCount = streakState.streakCount,
                                     isStreakClaimedToday = streakState.isClaimedToday,
-                                    onOpenStreak = { showDailyStreakDialog = true },
-                                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                                    onOpenStreak = {
+                                        feedback.sheetOpen()
+                                        showDailyStreakDialog = true
+                                    },
+                                    onOpenDrawer = {
+                                        feedback.sheetOpen()
+                                        scope.launch { drawerState.open() }
+                                    },
                                     isSandboxInstalled = isSandboxInstalled,
                                     onConfigureSandbox = {
+                                        feedback.sheetOpen()
                                         terminalViewModel.openSetupDialog()
                                     },
                                     recentProjects = recentProjects,
@@ -1343,8 +1404,14 @@ class MainActivity : ComponentActivity() {
                                     totalMonthRuns = streakState.totalMonthRuns,
                                     challenges = challengeProfile.challenges,
                                     challengeProfile = challengeProfile,
-                                    onOpenDailyChallenges = { isDailyChallengesOpen = true },
-                                    onOpenDuel = { isArenaOpen = true }
+                                    onOpenDailyChallenges = {
+                                        feedback.sheetOpen()
+                                        isDailyChallengesOpen = true
+                                    },
+                                    onOpenDuel = {
+                                        feedback.sheetOpen()
+                                        isArenaOpen = true
+                                    }
                                 )
                             }
                         }
@@ -1368,8 +1435,14 @@ class MainActivity : ComponentActivity() {
                 activeDiff?.let { diff ->
                     DiffViewerDialog(
                         diff = diff,
-                        onApply = { viewModel.applyActiveDiff() },
-                        onDiscard = { viewModel.discardActiveDiff() }
+                        onApply = {
+                            feedback.success()
+                            viewModel.applyActiveDiff()
+                        },
+                        onDiscard = {
+                            feedback.sheetClose()
+                            viewModel.discardActiveDiff()
+                        }
                     )
                 }
 
@@ -1404,7 +1477,10 @@ class MainActivity : ComponentActivity() {
                                 )
                                 OutlinedTextField(
                                     value = agentPromptText,
-                                    onValueChange = { agentPromptText = it },
+                                    onValueChange = {
+                                        feedback.typeDiff(agentPromptText, it)
+                                        agentPromptText = it
+                                    },
                                     placeholder = { Text("e.g. Add unit tests for user authentication", color = TextMuted) },
                                     modifier = Modifier.fillMaxWidth(),
                                     maxLines = 4
@@ -1471,17 +1547,42 @@ class MainActivity : ComponentActivity() {
                             onRenameSession = { id, title -> agentViewModel.renameSession(id, title) },
                             onSendPrompt = { prompt -> agentViewModel.sendPrompt(prompt) },
                             onApproveTool = {
+                                feedback.success()
                                 agentViewModel.approvePendingTool()
                                 viewModel.refreshTree()
                             },
-                            onRejectTool = { agentViewModel.rejectPendingTool() },
-                            onAnswerQuestion = { answers -> agentViewModel.answerQuestion(answers) },
-                            onCancelTask = { agentViewModel.cancelTask() },
-                            onRetryLastMessage = { agentViewModel.retryLastMessage() },
-                            onClearChat = { agentViewModel.clearChat() },
-                            onOpenSettings = { agentViewModel.toggleSettings() },
-                            onReviewDiff = { diff -> agentViewModel.openReviewDiff(diff) },
-                            onClose = { isAgentPanelOpen = false }
+                            onRejectTool = {
+                                feedback.toggle(false)
+                                agentViewModel.rejectPendingTool()
+                            },
+                            onAnswerQuestion = { answers ->
+                                feedback.softTap()
+                                agentViewModel.answerQuestion(answers)
+                            },
+                            onCancelTask = {
+                                feedback.toggle(false)
+                                agentViewModel.cancelTask()
+                            },
+                            onRetryLastMessage = {
+                                feedback.agentSend()
+                                agentViewModel.retryLastMessage()
+                            },
+                            onClearChat = {
+                                feedback.toggle(false)
+                                agentViewModel.clearChat()
+                            },
+                            onOpenSettings = {
+                                feedback.sheetOpen()
+                                agentViewModel.toggleSettings()
+                            },
+                            onReviewDiff = { diff ->
+                                feedback.softTap()
+                                agentViewModel.openReviewDiff(diff)
+                            },
+                            onClose = {
+                                feedback.sheetClose()
+                                isAgentPanelOpen = false
+                            }
                         )
                     }
                 }
@@ -1573,7 +1674,10 @@ class MainActivity : ComponentActivity() {
                     ) {
                         TerminalView(
                             viewModel = terminalViewModel,
-                            onClose = { isTerminalOpen = false }
+                            onClose = {
+                                feedback.sheetClose()
+                                isTerminalOpen = false
+                            }
                         )
                     }
                 }
@@ -1750,6 +1854,7 @@ class MainActivity : ComponentActivity() {
                     UnsavedChangesDialog(
                         tab = tab,
                         onSaveAndClose = {
+                            feedback.success()
                             KlixTelemetry.recordBreadcrumb(
                                 category = "editor.lifecycle",
                                 message = "Unsaved changes: Save & Close",
@@ -1759,6 +1864,7 @@ class MainActivity : ComponentActivity() {
                             pendingUnsavedTabToClose = null
                         },
                         onCloseWithoutSaving = {
+                            feedback.toggle(false)
                             KlixTelemetry.recordBreadcrumb(
                                 category = "editor.lifecycle",
                                 message = "Unsaved changes: Close without saving",
@@ -1768,6 +1874,7 @@ class MainActivity : ComponentActivity() {
                             pendingUnsavedTabToClose = null
                         },
                         onCancel = {
+                            feedback.sheetClose()
                             KlixTelemetry.recordBreadcrumb(
                                 category = "editor.lifecycle",
                                 message = "Unsaved changes: Keep editing",

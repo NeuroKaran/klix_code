@@ -48,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +71,7 @@ import com.klix.code.data.arena.CodingSprintScoring
 import com.klix.code.data.arena.SchulteTableEngine
 import com.klix.code.ui.components.SoraEditorView
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.components.rememberEditorController
 import com.klix.code.ui.theme.KlixBgRootGradient
 import com.klix.code.ui.theme.KlixBorderHairline
@@ -89,6 +91,7 @@ fun ArenaCountdownScreen(
 ) {
     val isDark = LocalIsDarkTheme.current
     val cardBg = if (isDark) Color(0xFF161D2E) else Color.White
+    val feedback = rememberKlixFeedback()
 
     Box(
         modifier = Modifier
@@ -184,7 +187,10 @@ fun ArenaCountdownScreen(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(if (isDark) Color(0xFF232C46) else Color(0xFFEDF2F8))
-                    .clickable(onClick = onCancel)
+                    .clickable {
+                        feedback.sheetClose()
+                        onCancel()
+                    }
                     .pressEffect(0.95f)
                     .padding(horizontal = 20.dp, vertical = 10.dp)
             ) {
@@ -208,6 +214,11 @@ fun SchulteTableGameScreen(
 ) {
     val isDark = LocalIsDarkTheme.current
     val cardBg = if (isDark) Color(0xFF161D2E) else Color.White
+    val remainingMs = (state.durationLimitMs - state.elapsedMs).coerceAtLeast(0L)
+    val timerFraction = if (state.durationLimitMs > 0L) {
+        (remainingMs.toFloat() / state.durationLimitMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val isUrgent = remainingMs in 1L..10_000L
 
     Column(
         modifier = Modifier
@@ -220,19 +231,55 @@ fun SchulteTableGameScreen(
     ) {
         ArenaGameTopBar(
             title = "Schulte ${state.gridSize}×${state.gridSize}",
-            timerText = SchulteTableEngine.formatDurationSeconds(state.elapsedMs),
-            badgeText = if (state.finished) "Done!" else "Next: ${state.nextTarget}/${state.totalCells}",
-            secondaryBadgeText = "${state.mistakes} err",
+            timerText = formatCountdownClock(remainingMs),
+            badgeText = "Solved: ${state.tablesSolved}",
+            secondaryBadgeText = "${state.score} pts",
             isDark = isDark,
             onBack = onFinishEarlyOrLeave
         )
+
+        // Running 1-minute countdown bar & current table progress strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(cardBg)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Table #${state.tableNumber}",
+                style = KlixTypography.caption.copy(fontWeight = FontWeight.Bold),
+                color = KlixInkPrimary
+            )
+            Text(
+                text = "Next ${state.nextTarget}/${state.totalCells}",
+                style = KlixTypography.caption.copy(fontWeight = FontWeight.SemiBold),
+                color = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F)
+            )
+            LinearProgressIndicator(
+                progress = { timerFraction },
+                color = if (isUrgent) Color(0xFFF97316) else Color(0xFFD5FB66),
+                trackColor = if (isDark) Color(0xFF232C46) else Color(0xFFE2E8F0),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(7.dp)
+                    .clip(CircleShape)
+            )
+            Text(
+                text = "${state.mistakes} err",
+                style = KlixTypography.caption.copy(fontWeight = FontWeight.SemiBold),
+                color = KlixInkSecondary
+            )
+        }
 
         if (state.isMultiplayer) {
             ArenaLiveRivalStrip(players = players, isDark = isDark)
         }
 
         if (state.finished) {
-            val eff = SchulteTableEngine.effectiveTimeMs(state.elapsedMs, state.mistakes)
+            val tableWord = if (state.tablesSolved == 1) "table" else "tables"
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -244,12 +291,12 @@ fun SchulteTableGameScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Grid Completed!",
+                    text = "Time's Up!",
                     style = KlixTypography.sheetHeader,
                     color = KlixInkPrimary
                 )
                 Text(
-                    text = "Effective Time: ${SchulteTableEngine.formatDurationSeconds(eff)} • Score: ${state.finishScore} pts",
+                    text = "${state.tablesSolved} $tableWord solved • Score: ${state.finishScore} pts",
                     style = KlixTypography.bodyPrimary,
                     color = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F)
                 )
@@ -567,7 +614,19 @@ fun CodingSprintDuelScreen(
     onFinishEarlyOrLeave: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
     val editorController = rememberEditorController()
+
+    LaunchedEffect(state.matchId) {
+        feedback.arenaGo()
+    }
+    var wasSolved by remember(state.matchId) { mutableStateOf(state.solved) }
+    LaunchedEffect(state.solved) {
+        if (!wasSolved && state.solved) {
+            feedback.celebration()
+        }
+        wasSolved = state.solved
+    }
     var showProblemDrawer by remember { mutableStateOf(true) }
     var showTestResultsDrawer by remember { mutableStateOf(false) }
 
@@ -799,7 +858,10 @@ fun CodingSprintDuelScreen(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (isDark) Color(0xFF1E2638) else Color.White)
-                    .clickable { editorController.indent() }
+                    .clickable {
+                        feedback.keyTick()
+                        editorController.indent()
+                    }
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Text(
@@ -812,7 +874,10 @@ fun CodingSprintDuelScreen(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (isDark) Color(0xFF1E2638) else Color.White)
-                    .clickable { editorController.outdent() }
+                    .clickable {
+                        feedback.keyTick()
+                        editorController.outdent()
+                    }
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Text(
@@ -827,7 +892,10 @@ fun CodingSprintDuelScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (isDark) Color(0xFF1E2638) else Color.White)
-                        .clickable { editorController.insertText(token) }
+                        .clickable {
+                            feedback.keyTick()
+                            editorController.insertText(token)
+                        }
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
@@ -852,6 +920,7 @@ fun CodingSprintDuelScreen(
                     .clip(CircleShape)
                     .background(Color(0xFFD5FB66))
                     .clickable(enabled = !state.isVerifying) {
+                        feedback.agentSend()
                         showTestResultsDrawer = true
                         onRunAndVerify()
                     }
@@ -887,6 +956,7 @@ fun CodingSprintDuelScreen(
                     .clip(CircleShape)
                     .background(if (isDark) Color(0xFF1E2638) else Color.White)
                     .clickable(enabled = state.lastOutcome != null) {
+                        feedback.keyTick()
                         showTestResultsDrawer = !showTestResultsDrawer
                     }
                     .padding(horizontal = 14.dp),
@@ -915,7 +985,10 @@ fun CodingSprintDuelScreen(
                     .size(46.dp)
                     .clip(CircleShape)
                     .background(if (isDark) Color(0xFF1E2638) else Color.White)
-                    .clickable(onClick = onResetStarter),
+                    .clickable {
+                        feedback.toggle(false)
+                        onResetStarter()
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -938,6 +1011,18 @@ fun ArenaMatchResultScreen(
 ) {
     val isDark = LocalIsDarkTheme.current
     val cardBg = if (isDark) Color(0xFF161D2E) else Color.White
+    val feedback = rememberKlixFeedback()
+
+    LaunchedEffect(state.matchId) {
+        if (state.isMultiplayer || state.gameType == ArenaGameType.CODING_SPRINT) {
+            val isWinner = state.placements.firstOrNull()?.isCurrentUser == true
+            if (state.isNewPersonalBest || isWinner) {
+                feedback.celebration()
+            } else {
+                feedback.success()
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -1068,7 +1153,10 @@ fun ArenaMatchResultScreen(
                             .height(48.dp)
                             .clip(CircleShape)
                             .background(Color(0xFFD5FB66))
-                            .clickable(onClick = onPlayAgain)
+                            .clickable {
+                                feedback.softTap()
+                                onPlayAgain()
+                            }
                             .pressEffect(0.96f),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1086,7 +1174,10 @@ fun ArenaMatchResultScreen(
                         .height(48.dp)
                         .clip(CircleShape)
                         .background(if (isDark) Color(0xFF23293D) else Color(0xFF0C0D14))
-                        .clickable(onClick = onBackToLobby)
+                        .clickable {
+                            feedback.sheetClose()
+                            onBackToLobby()
+                        }
                         .pressEffect(0.96f),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1111,6 +1202,7 @@ private fun ArenaGameTopBar(
     onBack: () -> Unit
 ) {
     val pillBg = if (isDark) Color(0xFF1E2638) else Color.White
+    val feedback = rememberKlixFeedback()
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1122,7 +1214,10 @@ private fun ArenaGameTopBar(
                 .shadow(4.dp, CircleShape)
                 .clip(CircleShape)
                 .background(pillBg)
-                .clickable(onClick = onBack)
+                .clickable {
+                    feedback.sheetClose()
+                    onBack()
+                }
                 .pressEffect(0.92f),
             contentAlignment = Alignment.Center
         ) {
@@ -1258,4 +1353,11 @@ fun arenaGameIconRes(gameType: ArenaGameType): Int = when (gameType) {
     ArenaGameType.CODING_SPRINT -> R.drawable.ic_arena_trophy
     ArenaGameType.BLOCK_MEMORY -> R.drawable.ic_arena_block_memory
     ArenaGameType.SCHULTE_TABLE -> R.drawable.ic_arena_schulte
+}
+
+private fun formatCountdownClock(remainingMs: Long): String {
+    val totalSec = ((remainingMs.coerceAtLeast(0L) + 999L) / 1000L).toInt()
+    val mins = totalSec / 60
+    val secs = totalSec % 60
+    return "$mins:${secs.toString().padStart(2, '0')}"
 }
