@@ -302,7 +302,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initScrollRevealFallback();
 
   initDownloadTracking({
-    version: 'v0.6.2',
-    fileName: 'klix-code-v0.6.2.apk',
+    version: 'v0.6.3',
+    fileName: 'klix-code-v0.6.3.apk',
   });
 });

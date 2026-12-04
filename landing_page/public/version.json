@@ -1,9 +1,9 @@
 {
-  "versionCode": 27,
-  "versionName": "0.6.2",
+  "versionCode": 28,
+  "versionName": "0.6.3",
   "minSupportedVersionCode": 1,
-  "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.2.apk",
-  "releaseNotes": "• Syntax Highlighting & Smart Indentation Engine: Added built-in language grammars and indentation for Python, Kotlin, Java, JS/TS, C/C++, Rust, Go, Shell, JSON, HTML/XML, CSS, YAML, TOML, Markdown, and SQL with Tab/Outdent/Format accessory bar actions\n• Interactive Terminal Stdin Input: Added a dedicated Send Input button alongside Stop while processes are running, with clean kernel PTY echo and empty-line submission\n• Side Panel Root Gradient Theme: Unified light and dark root background gradients across the entire app to match the side panel aesthetic\n• Arena Scoreboard & Match History Refinement: Streamlined stats grid, bounded scrollable match history, and cleaner live scoreboard layout",
+  "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.3.apk",
+  "releaseNotes": "• Adaptive Launcher Icon Polish: Replaced the inset foreground drawable with density-specific 66dp safe-zone assets so the mascot and Klix code wordmark never clip on circular or squircle launcher masks\n• Syntax Highlighting & Smart Indentation Engine: Built-in language grammars and indentation across 15+ languages with Tab, Outdent, and Format accessory bar actions\n• Interactive Terminal Stdin Input: Dedicated Send Input button alongside Stop while processes are running, with clean kernel PTY echo",
   "releaseDate": "2026-12-04",
   "forceUpdate": false
 }
