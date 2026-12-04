@@ -25,8 +25,8 @@ android {
         applicationId = "com.klix.code"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "0.6.1"
+        versionCode = 27
+        versionName = "0.6.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
