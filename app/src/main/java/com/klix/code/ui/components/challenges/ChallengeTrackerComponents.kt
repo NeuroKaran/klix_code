@@ -384,7 +384,7 @@ fun ChallengeTrackerEditorCard(
                         Text(
                             text = trackedOutput.ifBlank { "Tap 'Check Solution' or run in Terminal to track output." },
                             style = KlixTypography.codeEditor.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
-                            color = if (!progress?.lastStderr.isNullOrBlank() && progress?.lastExitCode != 0) {
+                            color = if (progress?.lastExitCode != null && progress.lastExitCode != 0) {
                                 Color(0xFFF87171)
                             } else {
                                 Color(0xFF86EFAC)

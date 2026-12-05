@@ -784,7 +784,7 @@ fun CodingSprintDuelScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 175.dp)
+                        .heightIn(max = 220.dp)
                         .verticalScroll(rememberScrollState())
                         .clip(RoundedCornerShape(16.dp))
                         .background(KlixSurfaceCardItem)
@@ -802,13 +802,11 @@ fun CodingSprintDuelScreen(
                             Text(
                                 text = outcome.combinedOutput.trim(),
                                 style = KlixTypography.codeEditor.copy(fontSize = 11.sp),
-                                color = if (outcome.exitCode != 0 && outcome.stderr.isNotBlank()) {
+                                color = if (outcome.exitCode != 0) {
                                     Color(0xFFF87171)
                                 } else {
                                     Color(0xFF86EFAC)
-                                },
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis
+                                }
                             )
                         }
                     }
@@ -838,7 +836,7 @@ fun CodingSprintDuelScreen(
                                 text = if (tr.passed) tr.name else "${tr.name} (Exp ${tr.expected}, Got ${tr.actual})",
                                 style = KlixTypography.caption.copy(fontSize = 11.sp),
                                 color = KlixInkPrimary,
-                                maxLines = 2,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }

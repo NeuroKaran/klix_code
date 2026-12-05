@@ -453,4 +453,77 @@ class ChallengeSystemTest {
         assertEquals(solvedCode, state.progressById["fizz_buzz"]?.trackedCode)
         assertEquals(100, vm.rewardEvent.value?.pointsAwarded)
     }
+
+    @Test
+    fun testVerifierScriptDoesNotEscapeForwardSlashAndChecksSiblingFile() {
+        val palindrome = ChallengeCatalog.findById("palindrome_check")!!
+        val script = ChallengeEvaluator.buildPythonVerifierScript(palindrome, "arena_sprint/palindrome.py")
+
+        assertTrue(
+            "Verifier script must contain unescaped relative path",
+            script.contains("\"arena_sprint/palindrome.py\"")
+        )
+        assertFalse(
+            "Verifier script must never escape '/' as '\\/' (Android JSONObject.quote regression)",
+            script.contains("\\/")
+        )
+        assertTrue(
+            "Verifier script should check __file__ sibling directory",
+            script.contains("os.path.dirname(os.path.abspath(__file__))")
+        )
+    }
+
+    @Test
+    fun testEvaluatorFailsFastOnPtyMergedTracebackInStdout() = runBlocking {
+        val palindrome = ChallengeCatalog.findById("palindrome_check")!!
+        val challengeFile = File(workspaceDir, "arena_sprint/${palindrome.fileName}")
+        val recordedCommands = mutableListOf<String>()
+
+        val ptyFakeProvider = object : ExecutionProvider {
+            override fun getTierName(): String = "FakePTY"
+            override fun isAvailable(): Boolean = true
+            override suspend fun runCommand(command: String, workingDir: String?): CommandResult {
+                recordedCommands.add(command)
+                return CommandResult(
+                    exitCode = 1,
+                    stdout = """
+                        Traceback (most recent call last):
+                          File "${challengeFile.absolutePath}", line 9, in <module>
+                            print(is_palindrome("racecar"))
+                          File "${challengeFile.absolutePath}", line 4, in is_palindrome
+                            a = string(word)
+                        NameError: name 'string' is not defined
+                    """.trimIndent(),
+                    stderr = "", // PTY merges stderr into stdout
+                    executionTimeMs = 12L
+                )
+            }
+        }
+
+        val outcome = ChallengeEvaluator(ptyFakeProvider).evaluate(
+            challenge = palindrome,
+            code = "def is_palindrome(word):\n    a = string(word)\n    return a == a[::-1]\n",
+            challengeFile = challengeFile,
+            sandboxWorkingDir = workspaceDir.absolutePath,
+            relativeScriptPath = "arena_sprint/palindrome.py"
+        )
+
+        assertFalse(outcome.allPassed)
+        assertEquals(1, outcome.exitCode)
+        assertEquals(1, recordedCommands.size)
+        assertTrue(outcome.testResults.all { !it.passed && it.actual == "NameError: name 'string' is not defined" })
+    }
+
+    @Test
+    fun testParseVerificationOutputUsesStdoutFallbackWhenStderrBlank() {
+        val palindrome = ChallengeCatalog.findById("palindrome_check")!!
+        val results = ChallengeEvaluator.parseVerificationOutput(
+            challenge = palindrome,
+            stdout = "Traceback (most recent call last):\nSyntaxError: invalid syntax",
+            stderr = "",
+            exitCode = 1
+        )
+        assertEquals(3, results.size)
+        assertTrue(results.all { !it.passed && it.actual == "SyntaxError: invalid syntax" })
+    }
 }

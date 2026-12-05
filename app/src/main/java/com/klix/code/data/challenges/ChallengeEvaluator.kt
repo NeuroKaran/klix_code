@@ -61,10 +61,10 @@ class ChallengeEvaluator(
         }
 
         // If the user's file itself crashed with a syntax/runtime error during direct execution,
-        // skip verification or still let verifier collect exact traceback; if exitCode != 0 and
-        // stderr is non-empty, fail fast with exact stderr unless preCapturedRunResult was empty.
-        if (userRunResult.exitCode != 0 && userRunResult.stderr.isNotBlank()) {
-            val errorSnippet = userRunResult.stderr.lines().lastOrNull { it.isNotBlank() } ?: "Runtime error"
+        // fail fast with the captured error output (PTY merges stderr into stdout, so check both).
+        if (userRunResult.exitCode != 0 && (userRunResult.stderr.isNotBlank() || userRunResult.stdout.isNotBlank())) {
+            val errorSource = userRunResult.stderr.ifBlank { userRunResult.stdout }
+            val errorSnippet = errorSource.lines().lastOrNull { it.isNotBlank() } ?: "Runtime error"
             val failedResults = challenge.testCases.map { tc ->
                 ChallengeTestResult(
                     testId = tc.id,
@@ -171,19 +171,47 @@ class ChallengeEvaluator(
                 lower.contains("no such file or directory") && lower.contains(cmd)
         }
 
+        /**
+         * Quotes a string as a Python double-quoted literal without escaping '/'.
+         * Android's org.json.JSONObject.quote escapes '/' as '\/', which turns
+         * relative paths like "challenges/palindrome.py" into "challenges\/palindrome.py"
+         * and breaks os.path.exists() inside Python.
+         */
+        internal fun quotePythonString(value: String): String {
+            val sb = StringBuilder(value.length + 2)
+            sb.append('"')
+            for (ch in value) {
+                when (ch) {
+                    '\\' -> sb.append("\\\\")
+                    '"' -> sb.append("\\\"")
+                    '\n' -> sb.append("\\n")
+                    '\r' -> sb.append("\\r")
+                    '\t' -> sb.append("\\t")
+                    else -> sb.append(ch)
+                }
+            }
+            sb.append('"')
+            return sb.toString()
+        }
+
         fun buildPythonVerifierScript(challenge: CodingChallenge, targetRelativePath: String): String {
             val sb = StringBuilder()
             sb.appendLine("import contextlib, importlib.util, io, json, os, sys")
             sb.appendLine()
-            sb.appendLine("target_path = os.path.abspath(${JSONObject.quote(targetRelativePath)})")
-            sb.appendLine("if not os.path.exists(target_path):")
-            sb.appendLine("    target_path = os.path.abspath(${JSONObject.quote(challenge.fileName)})")
+            sb.appendLine("_candidates = [")
+            sb.appendLine("    os.path.join(os.path.dirname(os.path.abspath(__file__)), ${quotePythonString(challenge.fileName)}),")
+            sb.appendLine("    os.path.abspath(${quotePythonString(targetRelativePath)}),")
+            sb.appendLine("    os.path.abspath(${quotePythonString(challenge.fileName)}),")
+            sb.appendLine("]")
+            sb.appendLine("target_path = next((p for p in _candidates if os.path.exists(p)), _candidates[1])")
             sb.appendLine()
             sb.appendLine("def _emit(idx, ok, actual):")
             sb.appendLine("    print('${JSON_LINE_PREFIX}' + json.dumps({'idx': idx, 'ok': bool(ok), 'actual': str(actual)}))")
             sb.appendLine()
             sb.appendLine("try:")
             sb.appendLine("    spec = importlib.util.spec_from_file_location('klix_user_solution', target_path)")
+            sb.appendLine("    if spec is None or spec.loader is None:")
+            sb.appendLine("        raise FileNotFoundError(target_path)")
             sb.appendLine("    mod = importlib.util.module_from_spec(spec)")
             sb.appendLine("    with contextlib.redirect_stdout(io.StringIO()):")
             sb.appendLine("        spec.loader.exec_module(mod)")
@@ -192,7 +220,7 @@ class ChallengeEvaluator(
             sb.appendLine("        _emit(idx, False, f'{type(load_err).__name__}: {load_err}')")
             sb.appendLine("    sys.exit(1)")
             sb.appendLine()
-            sb.appendLine("if not hasattr(mod, ${JSONObject.quote(challenge.entrySymbol)}):")
+            sb.appendLine("if not hasattr(mod, ${quotePythonString(challenge.entrySymbol)}):")
             sb.appendLine("    for idx in range(${challenge.testCases.size}):")
             sb.appendLine("        _emit(idx, False, 'Missing ${challenge.entrySymbol} in ${challenge.fileName}')")
             sb.appendLine("    sys.exit(1)")
@@ -234,6 +262,7 @@ class ChallengeEvaluator(
             }
 
             val fallbackError = stderr.lines().lastOrNull { it.isNotBlank() }
+                ?: stdout.lines().lastOrNull { it.isNotBlank() && !it.trim().startsWith(JSON_LINE_PREFIX) }
                 ?: if (exitCode != 0) "Exit code $exitCode" else "No test output captured"
 
             return challenge.testCases.mapIndexed { idx, tc ->
