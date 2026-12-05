@@ -337,7 +337,7 @@ private fun ChallengeSwipeCard(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = 16.dp)
-                    .offset(y = (-49).dp)
+                    .offset(y = (-58).dp)
                     .size(width = 98.dp, height = 73.dp)
                     .graphicsLayer { alpha = mascotAlpha }
                     .zIndex(2f)
