@@ -10,6 +10,7 @@ data class UpdateInfo(
     val latestVersionName: String,
     val minSupportedVersionCode: Int = 1,
     val apkUrl: String,
+    val apkSize: String = "",
     val releaseNotes: String = "",
     val releaseDate: String = "",
     val forceUpdate: Boolean = false,
@@ -24,6 +25,7 @@ data class UpdateInfo(
             val latestName = json.optString("versionName", json.optString("latestVersionName", ""))
             val minSupported = json.optInt("minSupportedVersionCode", 1)
             val apkUrl = json.optString("apkUrl", "")
+            val apkSize = json.optString("apkSize", json.optString("fileSize", json.optString("size", "")))
             val releaseNotes = json.optString("releaseNotes", "")
             val releaseDate = json.optString("releaseDate", "")
             val force = json.optBoolean("forceUpdate", false) || (currentVersionCode < minSupported && minSupported > 1)
@@ -35,6 +37,7 @@ data class UpdateInfo(
                 latestVersionName = latestName,
                 minSupportedVersionCode = minSupported,
                 apkUrl = apkUrl,
+                apkSize = apkSize,
                 releaseNotes = releaseNotes,
                 releaseDate = releaseDate,
                 forceUpdate = force,

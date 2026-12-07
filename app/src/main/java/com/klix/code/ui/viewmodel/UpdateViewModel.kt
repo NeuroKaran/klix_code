@@ -40,63 +40,72 @@ class UpdateViewModel @JvmOverloads constructor(
     val currentVersionCode: Int = BuildConfig.VERSION_CODE
     val currentVersionName: String = BuildConfig.VERSION_NAME
 
+    private var isCheckInFlight = false
+    private var dismissedVersionInSession: Int? = null
+
     fun clearSnackMessage() {
         _snackMessage.value = null
     }
 
     fun checkForUpdates(context: Context, isManual: Boolean = false) {
-        if (!isManual && !UpdateChecker.shouldCheckAutomatically(context)) {
-            return
-        }
+        if (isCheckInFlight) return
+        if (!isManual && _isDialogVisible.value) return
 
+        isCheckInFlight = true
         if (isManual) {
             _uiState.value = UpdateUIState.Checking
         }
 
         viewModelScope.launch {
-            KlixTelemetry.recordBreadcrumb(
-                category = "update",
-                message = "Checking for update (manual=$isManual, current=$currentVersionName)"
-            )
+            try {
+                UpdateChecker.clearPostponed(context)
 
-            val result = checker.checkForUpdate(
-                currentVersionCode = currentVersionCode,
-                currentVersionName = currentVersionName
-            )
+                KlixTelemetry.recordBreadcrumb(
+                    category = "update",
+                    message = "Checking for update (manual=$isManual, current=$currentVersionName)"
+                )
 
-            UpdateChecker.recordCheckTimestamp(context)
+                val result = checker.checkForUpdate(
+                    currentVersionCode = currentVersionCode,
+                    currentVersionName = currentVersionName
+                )
 
-            result.fold(
-                onSuccess = { info ->
-                    if (info.isUpdateAvailable) {
-                        val isPostponed = UpdateChecker.isVersionPostponed(context, info.latestVersionCode)
-                        if (!isManual && isPostponed && !info.forceUpdate) {
-                            // Don't disturb user if they chose "later" for this version
-                            _uiState.value = UpdateUIState.Idle
+                result.fold(
+                    onSuccess = { info ->
+                        UpdateChecker.recordCheckTimestamp(context)
+                        if (info.isUpdateAvailable) {
+                            val dismissedThisSession = dismissedVersionInSession == info.latestVersionCode
+                            if (!isManual && dismissedThisSession && !info.forceUpdate) {
+                                // Already dismissed during this foreground session; will show again on next app open.
+                                _uiState.value = UpdateUIState.Idle
+                            } else {
+                                _uiState.value = UpdateUIState.Available(info)
+                                _isDialogVisible.value = true
+                            }
                         } else {
-                            _uiState.value = UpdateUIState.Available(info)
-                            _isDialogVisible.value = true
+                            dismissedVersionInSession = null
+                            if (isManual) {
+                                _uiState.value = UpdateUIState.UpToDate(currentVersionName)
+                                _snackMessage.value = "Klix Code is up to date (v$currentVersionName)"
+                            } else {
+                                _uiState.value = UpdateUIState.Idle
+                            }
                         }
-                    } else {
+                    },
+                    onFailure = { error ->
+                        KlixTelemetry.recordError(error, "Check for update failed", mapOf("action" to "check_for_update"))
                         if (isManual) {
-                            _uiState.value = UpdateUIState.UpToDate(currentVersionName)
-                            _snackMessage.value = "Klix Code is up to date (v$currentVersionName)"
+                            val errMsg = error.message ?: "Failed to check for updates"
+                            _uiState.value = UpdateUIState.Error(errMsg)
+                            _snackMessage.value = errMsg
                         } else {
                             _uiState.value = UpdateUIState.Idle
                         }
                     }
-                },
-                onFailure = { error ->
-                    KlixTelemetry.recordError(error, "Check for update failed", mapOf("action" to "check_for_update"))
-                    if (isManual) {
-                        val errMsg = error.message ?: "Failed to check for updates"
-                        _uiState.value = UpdateUIState.Error(errMsg)
-                        _snackMessage.value = errMsg
-                    } else {
-                        _uiState.value = UpdateUIState.Idle
-                    }
-                }
-            )
+                )
+            } finally {
+                isCheckInFlight = false
+            }
         }
     }
 
@@ -111,7 +120,7 @@ class UpdateViewModel @JvmOverloads constructor(
     fun dismissDialog(context: Context, postpone: Boolean = false) {
         val currentState = _uiState.value
         if (postpone && currentState is UpdateUIState.Available) {
-            UpdateChecker.postponeVersion(context, currentState.updateInfo.latestVersionCode)
+            dismissedVersionInSession = currentState.updateInfo.latestVersionCode
         }
         _isDialogVisible.value = false
     }

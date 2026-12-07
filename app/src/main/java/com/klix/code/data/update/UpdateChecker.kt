@@ -66,7 +66,8 @@ class UpdateChecker(
             val request = Request.Builder()
                 .url(endpointUrl)
                 .header("User-Agent", "KlixCode-AppUpdater/$currentVersionName ($currentVersionCode)")
-                .header("Cache-Control", "no-cache")
+                .header("Cache-Control", "no-cache, no-store, must-revalidate")
+                .header("Pragma", "no-cache")
                 .build()
 
             val response = callFactory.newCall(request).execute()
@@ -84,9 +85,36 @@ class UpdateChecker(
                 currentVersionCode = currentVersionCode,
                 currentVersionName = currentVersionName
             )
-            Result.success(updateInfo)
+            val resolvedInfo = if (updateInfo.isUpdateAvailable && updateInfo.apkSize.isBlank() && updateInfo.apkUrl.isNotBlank()) {
+                val remoteSize = fetchRemoteFileSize(updateInfo.apkUrl)
+                if (remoteSize.isNotBlank()) updateInfo.copy(apkSize = remoteSize) else updateInfo
+            } else {
+                updateInfo
+            }
+            Result.success(resolvedInfo)
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun fetchRemoteFileSize(url: String): String {
+        return try {
+            val headRequest = Request.Builder()
+                .url(url)
+                .head()
+                .build()
+            val response = callFactory.newCall(headRequest).execute()
+            try {
+                if (!response.isSuccessful) return ""
+                val contentLength = response.header("Content-Length")?.toLongOrNull() ?: -1L
+                if (contentLength <= 0L) return ""
+                val mb = contentLength / (1024.0 * 1024.0)
+                String.format(java.util.Locale.US, "%.1f MB", mb)
+            } finally {
+                response.body?.close()
+            }
+        } catch (_: Exception) {
+            ""
         }
     }
 }

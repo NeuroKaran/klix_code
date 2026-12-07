@@ -144,5 +144,83 @@ class UpdateCheckerTest {
         val constructor = com.klix.code.ui.viewmodel.UpdateViewModel::class.java.getConstructor(appClass)
         org.junit.Assert.assertNotNull("UpdateViewModel must have (Application) constructor for AndroidViewModelFactory", constructor)
     }
+
+    @Test
+    fun testUpdateInfoFromJson_ParsesApkSize() {
+        val json = """
+            {
+                "versionCode": 30,
+                "versionName": "0.6.5",
+                "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.5.apk",
+                "apkSize": "14.2 MB",
+                "releaseNotes": "• Duel Arena\n• Faster AI\n• Sandbox Fixes"
+            }
+        """.trimIndent()
+
+        val info = UpdateInfo.fromJson(json, currentVersionCode = 29, currentVersionName = "0.6.4")
+
+        assertTrue(info.isUpdateAvailable)
+        assertEquals("14.2 MB", info.apkSize)
+    }
+
+    @Test
+    fun testUpdateCheckerService_ResolvesApkSizeFromHeadWhenMissingInJson() = runBlocking {
+        val jsonResponse = """
+            {
+                "versionCode": 30,
+                "versionName": "0.6.5",
+                "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.5.apk",
+                "releaseNotes": "• Duel Arena"
+            }
+        """.trimIndent()
+
+        val getResponse = Response.Builder()
+            .request(Request.Builder().url("https://klixcode.vercel.app/version.json").build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body(jsonResponse.toResponseBody("application/json".toMediaType()))
+            .build()
+
+        val headResponse = Response.Builder()
+            .request(Request.Builder().url("https://klixcode.vercel.app/klix-code-v0.6.5.apk").head().build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .header("Content-Length", (14.2 * 1024 * 1024).toLong().toString())
+            .build()
+
+        val checker = UpdateChecker(callFactory = { req ->
+            val mockCall = mock(Call::class.java)
+            `when`(mockCall.execute()).thenReturn(
+                if (req.method == "HEAD") headResponse else getResponse
+            )
+            mockCall
+        })
+
+        val result = checker.checkForUpdate(currentVersionCode = 29, currentVersionName = "0.6.4")
+
+        assertTrue(result.isSuccess)
+        val info = result.getOrNull()!!
+        assertEquals("14.2 MB", info.apkSize)
+    }
+
+    @Test
+    fun testParseReleaseNoteItems_StripsBulletsAndNumbers() {
+        val raw = """
+            • Duel Arena
+            - Faster AI
+            1. Sandbox Fixes
+            
+            * Terminal polish
+        """.trimIndent()
+
+        val items = com.klix.code.ui.components.update.parseReleaseNoteItems(raw)
+
+        assertEquals(
+            listOf("Duel Arena", "Faster AI", "Sandbox Fixes", "Terminal polish"),
+            items
+        )
+    }
 }
 

@@ -20,6 +20,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -409,9 +412,17 @@ class MainActivity : ComponentActivity() {
                 val isUpdateDialogVisible by updateViewModel.isDialogVisible.collectAsState()
                 val snackMessage by updateViewModel.snackMessage.collectAsState()
 
-                // Check for updates in background on launch (respects interval cooldown)
-                LaunchedEffect(Unit) {
-                    updateViewModel.checkForUpdates(applicationContext, isManual = false)
+                // Check for updates every time the app is opened or brought to the foreground
+                DisposableEffect(Unit) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_START) {
+                            updateViewModel.checkForUpdates(applicationContext, isManual = false)
+                        }
+                    }
+                    this@MainActivity.lifecycle.addObserver(observer)
+                    onDispose {
+                        this@MainActivity.lifecycle.removeObserver(observer)
+                    }
                 }
 
                 // Show toast when update status changes or manual check runs
@@ -1772,15 +1783,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // In-App Update Dialog
-                if (isUpdateDialogVisible) {
-                    UpdateDialog(
-                        state = updateState,
-                        onOpenInBrowser = { url -> updateViewModel.openInBrowser(this@MainActivity, url) },
-                        onDismiss = { postpone -> updateViewModel.dismissDialog(applicationContext, postpone) }
-                    )
-                }
-
                 // Daily Streak Dialog
                 if (showDailyStreakDialog) {
                     DailyStreakDialog(
@@ -1882,6 +1884,19 @@ class MainActivity : ComponentActivity() {
                             )
                             pendingUnsavedTabToClose = null
                         }
+                    )
+                }
+
+                // Full-screen In-App Update Overlay
+                AnimatedVisibility(
+                    visible = isUpdateDialogVisible,
+                    enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.96f, animationSpec = tween(260, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.98f, animationSpec = tween(180))
+                ) {
+                    UpdateDialog(
+                        state = updateState,
+                        onOpenInBrowser = { url -> updateViewModel.openInBrowser(this@MainActivity, url) },
+                        onDismiss = { postpone -> updateViewModel.dismissDialog(applicationContext, postpone) }
                     )
                 }
             }
