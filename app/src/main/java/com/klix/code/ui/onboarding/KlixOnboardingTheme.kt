@@ -25,9 +25,9 @@ object OnboardingColors {
     val WhitePure = Color(0xFFFFFFFF)
 
     // Light Theme
-    val LightBgTop = Color(0xFFD8EEFE)
-    val LightBgMid = Color(0xFFE8FBF3)
-    val LightBgBottom = Color(0xFFF6F9FC)
+    val LightBgTop = Color(0xFF8FD2FE)
+    val LightBgMid = Color(0xFFC5F6E6)
+    val LightBgBottom = Color(0xFFF8FBFF)
     val LightElevatedSheet = Color(0xFFF6F9FC)
     val LightBentoGroup = Color(0xFFE7EEF5)
     val LightUnselectedCard = Color(0xFFFFFFFF)
@@ -37,9 +37,9 @@ object OnboardingColors {
     val LightTextSecondary = Color(0xFF4B5563)
 
     // Dark Theme
-    val DarkBgTop = Color(0xFF0B0E1A)
-    val DarkBgMid = Color(0xFF141933)
-    val DarkBgBottom = Color(0xFF121521)
+    val DarkBgTop = Color(0xFF0E2452)
+    val DarkBgMid = Color(0xFF103C3E)
+    val DarkBgBottom = Color(0xFF070A12)
     val DarkElevatedSheet = Color(0xFF121521)
     val DarkBentoGroup = Color(0xFF1B2030)
     val DarkUnselectedCard = Color(0xFF23293D)

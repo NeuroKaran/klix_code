@@ -27,11 +27,11 @@ data class KlixPalette(
 val LightKlixPalette = KlixPalette(
     bgRootGradient = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFFD4F5EE), // soft pastel mint cyan
-            Color(0xFFDCF6F0),
-            Color(0xFFE8FAF3),
-            Color(0xFFF2FBF6),
-            Color(0xFFFAFEFC)
+            Color(0xFF7AE8D1), // vibrant mint-cyan top
+            Color(0xFFA9F1E1),
+            Color(0xFFD5F7EE),
+            Color(0xFFEDF6FC),
+            Color(0xFFF8FBFF)
         )
     ),
     surfaceSheet = Color(0xF5F4F8FB),
@@ -57,10 +57,10 @@ val LightKlixPalette = KlixPalette(
 val DarkKlixPalette = KlixPalette(
     bgRootGradient = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFF0F1E19),
-            Color(0xFF131D1F),
-            Color(0xFF111722),
-            Color(0xFF0C1019)
+            Color(0xFF104338), // deep emerald-teal top
+            Color(0xFF0E2B2D),
+            Color(0xFF0E1B2B),
+            Color(0xFF06080E)  // obsidian bottom
         )
     ),
     surfaceSheet = Color(0xF5121521),

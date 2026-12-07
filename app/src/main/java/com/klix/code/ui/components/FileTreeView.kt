@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import com.klix.code.ui.theme.KlixBgRootGradient
 import com.klix.code.ui.theme.LocalIsDarkTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -158,28 +159,7 @@ fun FileTreeView(
 
     val isDark = LocalIsDarkTheme.current
     val feedback = rememberKlixFeedback()
-    val sidePanelGradient = remember(isDark) {
-        if (!isDark) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFFD4F5EE), // soft pastel mint cyan
-                    Color(0xFFDCF6F0),
-                    Color(0xFFE8FAF3),
-                    Color(0xFFF2FBF6),
-                    Color(0xFFFAFEFC)
-                )
-            )
-        } else {
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF0F1E19),
-                    Color(0xFF131D1F),
-                    Color(0xFF111722),
-                    Color(0xFF0C1019)
-                )
-            )
-        }
-    }
+    val sidePanelGradient = KlixBgRootGradient
 
     val drawerCornerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
 

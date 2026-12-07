@@ -125,8 +125,8 @@ fun DriftingAmbientBackground(
         label = "phase2"
     )
 
-    val orb1Color = Color(0xFFD5FB66).copy(alpha = if (isDark) 0.12f else 0.18f)
-    val orb2Color = Color(0xFF7DD3FC).copy(alpha = if (isDark) 0.10f else 0.16f)
+    val orb1Color = Color(0xFFD5FB66).copy(alpha = if (isDark) 0.24f else 0.30f)
+    val orb2Color = Color(0xFF7DD3FC).copy(alpha = if (isDark) 0.22f else 0.28f)
 
     Box(modifier = modifier.fillMaxSize()) {
         // Base linear gradient
