@@ -18,6 +18,7 @@ import com.klix.code.data.challenges.ChallengeSubmissionRecord
 import com.klix.code.data.challenges.CodingChallenge
 import com.klix.code.data.sandbox.SandboxExecutionProvider
 import com.klix.code.data.stats.StreakManager
+import com.klix.code.widget.KlixWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -321,6 +322,9 @@ class ChallengeViewModel @JvmOverloads constructor(
         if (persistNow) {
             scope.launch(Dispatchers.IO) {
                 repository.saveChallengeProgress(progress)
+                if (progress.isSolved) {
+                    try { KlixWidgets.updateAll(getApplication()) } catch (_: Throwable) {}
+                }
             }
         }
     }

@@ -34,34 +34,11 @@
             </intent-filter>
         </activity>
 
-        <!-- Hub Widget -->
-        <receiver
-            android:name=".widget.KlixHubWidgetProvider"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_hub_info" />
-        </receiver>
-
-        <!-- Recent Projects Widget -->
-        <receiver
-            android:name=".widget.KlixRecentProjectsWidgetProvider"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_recent_projects_info" />
-        </receiver>
-
-        <!-- Streak Widget -->
+        <!-- Unified 2x2 Dynamic Streak & Mascot Glance Widget -->
         <receiver
             android:name=".widget.KlixStreakWidgetProvider"
-            android:exported="true">
+            android:exported="true"
+            android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -70,16 +47,16 @@
                 android:resource="@xml/widget_streak_info" />
         </receiver>
 
-        <!-- Companion Widget -->
+        <!-- Automatic Time & State Transition Refresh Receiver -->
         <receiver
-            android:name=".widget.KlixCompanionWidgetProvider"
-            android:exported="true">
+            android:name=".widget.KlixWidgetUpdateReceiver"
+            android:exported="false">
             <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.klix.code.action.REFRESH_WIDGET" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_companion_info" />
         </receiver>
     
     <!-- Required: set your sentry.io project identifier (DSN) -->

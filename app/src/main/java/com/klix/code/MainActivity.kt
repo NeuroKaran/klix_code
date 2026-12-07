@@ -241,7 +241,9 @@ class MainActivity : ComponentActivity() {
             KlixWidgets.ACTION_OPEN_FOLDER,
             KlixWidgets.ACTION_SEE_ALL_PROJECTS,
             KlixWidgets.ACTION_ASK_AGENT,
-            KlixWidgets.ACTION_OPEN_STREAK -> {
+            KlixWidgets.ACTION_OPEN_STREAK,
+            KlixWidgets.ACTION_OPEN_DAILY_CHALLENGES,
+            KlixWidgets.ACTION_OPEN_DUEL_ARENA -> {
                 pendingWidgetAction = intent.action
             }
         }
@@ -417,6 +419,8 @@ class MainActivity : ComponentActivity() {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_START) {
                             updateViewModel.checkForUpdates(applicationContext, isManual = false)
+                            StreakManager.refresh(applicationContext)
+                            KlixWidgets.updateAll(applicationContext)
                         }
                     }
                     this@MainActivity.lifecycle.addObserver(observer)
@@ -483,6 +487,12 @@ class MainActivity : ComponentActivity() {
                         }
                         KlixWidgets.ACTION_OPEN_STREAK -> {
                             showDailyStreakDialog = true
+                        }
+                        KlixWidgets.ACTION_OPEN_DAILY_CHALLENGES -> {
+                            isDailyChallengesOpen = true
+                        }
+                        KlixWidgets.ACTION_OPEN_DUEL_ARENA -> {
+                            isArenaOpen = true
                         }
                     }
                     pendingWidgetAction = null
