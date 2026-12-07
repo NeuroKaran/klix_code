@@ -160,7 +160,7 @@ class ArenaViewModelTest {
             val events = cues.map { it.event }
             assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.ARENA_GO))
             assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.ERROR))
-            assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.TILE_POP))
+            assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.SOFT_TAP))
             assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.ROUND_CLEAR))
             assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.CELEBRATION))
         } finally {
@@ -263,9 +263,10 @@ class ArenaViewModelTest {
             val events = cues.map { it.event }
             assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.MEMORY_REVEAL))
             assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.NAV_TAB))
-            assertEquals(recallState.targetIndices.size, events.count { it == com.klix.code.ui.feedback.KlixFeedbackEvent.TILE_POP })
+            assertEquals(recallState.targetIndices.size, events.count { it == com.klix.code.ui.feedback.KlixFeedbackEvent.SOFT_TAP })
             assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.ROUND_CLEAR))
             assertEquals(3, events.count { it == com.klix.code.ui.feedback.KlixFeedbackEvent.ERROR })
+            assertTrue(events.contains(com.klix.code.ui.feedback.KlixFeedbackEvent.GAME_LOSS))
         } finally {
             cueJob.cancel()
         }

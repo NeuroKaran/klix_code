@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.klix.code.R
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixInkPrimary
 import com.klix.code.ui.theme.KlixInkSecondary
 import com.klix.code.ui.theme.KlixTypography
@@ -48,6 +49,7 @@ fun DuelBentoCard(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
 
     val cardBg = if (isDark) Color(0xFF161D2E) else Color(0xFFFFFFFF)
     val iconBoxBg = if (isDark) Color(0xFF133A2E) else Color(0xFFD5F5E3)
@@ -68,7 +70,10 @@ fun DuelBentoCard(
             )
             .clip(RoundedCornerShape(22.dp))
             .background(cardBg)
-            .clickable(onClick = onClick)
+            .clickable {
+                feedback.softTap()
+                onClick()
+            }
             .pressEffect(0.97f)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

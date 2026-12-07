@@ -502,13 +502,17 @@ private fun ChallengeSwipeCard(
             }
 
             // Full-Width Bright Lime CTA Pill: ">_ Solve Now"
+            val ctaFeedback = rememberKlixFeedback()
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
                     .clip(CircleShape)
                     .background(Color(0xFFD5FB66))
-                    .clickable(onClick = onSolveClick)
+                    .clickable {
+                        ctaFeedback.softTap()
+                        onSolveClick()
+                    }
                     .pressEffect(0.96f),
                 contentAlignment = Alignment.Center
             ) {

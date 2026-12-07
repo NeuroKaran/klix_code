@@ -208,7 +208,10 @@ fun HomeDashboard(
                             )
                             .clip(CircleShape)
                             .background(if (isDark) Color(0xFF1E2638) else Color(0xFFFFFFFF))
-                            .clickable(onClick = onOpenDrawer)
+                            .clickable {
+                                feedback.softTap()
+                                onOpenDrawer()
+                            }
                             .pressEffect(0.92f),
                         contentAlignment = Alignment.Center
                     ) {
@@ -398,7 +401,10 @@ fun HomeDashboard(
                             )
                             .clip(RoundedCornerShape(22.dp))
                             .background(if (isDark) Color(0xFF1E2638) else Color(0xFFFFFFFF))
-                            .clickable(onClick = onOpenStreak)
+                            .clickable {
+                                feedback.softTap()
+                                onOpenStreak()
+                            }
                             .pressEffect(0.92f)
                             .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center
@@ -652,13 +658,17 @@ private fun RecentWorkspaceRow(
     onClick: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
+    val feedback = rememberKlixFeedback()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(58.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(KlixSurfaceCardItem)
-            .clickable(onClick = onClick)
+            .clickable {
+                feedback.softTap()
+                onClick()
+            }
             .pressEffect(0.97f)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -29,13 +29,11 @@ class SoundAssetValidationTest {
             KlixSoundEffect.SOFT_TAP to "sfx_soft_tap.wav",
             KlixSoundEffect.KEY_TICK to "sfx_key_tick.wav",
             KlixSoundEffect.NAV_SWITCH to "sfx_nav_switch.wav",
-            KlixSoundEffect.SHEET_OPEN to "sfx_sheet_open.wav",
-            KlixSoundEffect.SHEET_CLOSE to "sfx_sheet_close.wav",
             KlixSoundEffect.TOGGLE_ON to "sfx_toggle_on.wav",
             KlixSoundEffect.TOGGLE_OFF to "sfx_toggle_off.wav",
-            KlixSoundEffect.SUCCESS_CHIME to "sfx_success_chime.wav",
             KlixSoundEffect.CELEBRATION to "sfx_celebration.wav",
             KlixSoundEffect.GENTLE_ERROR to "sfx_gentle_error.wav",
+            KlixSoundEffect.GAME_LOSS to "sfx_game_loss.wav",
             KlixSoundEffect.AGENT_SEND to "sfx_agent_send.wav",
             KlixSoundEffect.AGENT_REPLY to "sfx_agent_reply.wav",
             KlixSoundEffect.COUNTDOWN_TICK to "sfx_countdown_tick.wav",
@@ -44,7 +42,6 @@ class SoundAssetValidationTest {
             KlixSoundEffect.MECH_SPACE to "sfx_mech_space.wav",
             KlixSoundEffect.MECH_ENTER to "sfx_mech_enter.wav",
             KlixSoundEffect.MECH_BACKSPACE to "sfx_mech_backspace.wav",
-            KlixSoundEffect.TILE_POP to "sfx_tile_pop.wav",
             KlixSoundEffect.MEMORY_REVEAL to "sfx_memory_reveal.wav",
             KlixSoundEffect.ROUND_CLEAR to "sfx_round_clear.wav"
         )
@@ -92,8 +89,8 @@ class SoundAssetValidationTest {
                 if (s > maxAbs) maxAbs = s
             }
             assertTrue("$fileName should have audible signal", maxAbs > 1000)
-            // Keep peaks <= ~0.50 full scale (-6 dBFS) so UI SFX stay soothing and never harsh
-            assertTrue("$fileName peak $maxAbs should stay soft (<= 16500)", maxAbs <= 16500)
+            // Keep peaks high and clear while strictly below full-scale clipping (<= 32000)
+            assertTrue("$fileName peak $maxAbs should stay non-clipping (<= 32000)", maxAbs <= 32000)
         }
     }
 }

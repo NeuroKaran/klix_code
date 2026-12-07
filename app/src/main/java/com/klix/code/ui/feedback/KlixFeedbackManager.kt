@@ -53,7 +53,7 @@ object KlixFeedbackManager : KlixFeedbackDispatcher {
         val soundEnabled = prefs.getBoolean(KEY_SOUND_ENABLED, true)
         val typingSoundsEnabled = prefs.getBoolean(KEY_TYPING_SOUNDS_ENABLED, true)
         val hapticsEnabled = prefs.getBoolean(KEY_HAPTICS_ENABLED, true)
-        val volume = prefs.getFloat(KEY_SOUND_VOLUME, 0.75f).coerceIn(0f, 1f)
+        val volume = prefs.getFloat(KEY_SOUND_VOLUME, 0.85f).coerceIn(0f, 1f)
         val strengthName = prefs.getString(KEY_HAPTIC_STRENGTH, HapticStrength.SOFT.name)
         val strength = try {
             HapticStrength.valueOf(strengthName ?: HapticStrength.SOFT.name)

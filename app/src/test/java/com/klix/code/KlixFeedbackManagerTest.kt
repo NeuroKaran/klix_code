@@ -78,7 +78,7 @@ class KlixFeedbackManagerTest {
         `when`(mockPrefs.getBoolean(KlixFeedbackManager.KEY_SOUND_ENABLED, true)).thenReturn(true)
         `when`(mockPrefs.getBoolean(KlixFeedbackManager.KEY_TYPING_SOUNDS_ENABLED, true)).thenReturn(true)
         `when`(mockPrefs.getBoolean(KlixFeedbackManager.KEY_HAPTICS_ENABLED, true)).thenReturn(true)
-        `when`(mockPrefs.getFloat(KlixFeedbackManager.KEY_SOUND_VOLUME, 0.75f)).thenReturn(0.75f)
+        `when`(mockPrefs.getFloat(KlixFeedbackManager.KEY_SOUND_VOLUME, 0.85f)).thenReturn(0.85f)
         `when`(mockPrefs.getString(KlixFeedbackManager.KEY_HAPTIC_STRENGTH, HapticStrength.SOFT.name))
             .thenReturn(HapticStrength.SOFT.name)
 
@@ -104,7 +104,7 @@ class KlixFeedbackManagerTest {
         val defaults = KlixFeedbackManager.settings.value
         assertTrue(defaults.soundEffectsEnabled)
         assertTrue(defaults.hapticsEnabled)
-        assertEquals(0.75f, defaults.soundVolume, 0.001f)
+        assertEquals(0.85f, defaults.soundVolume, 0.001f)
         assertEquals(HapticStrength.SOFT, defaults.hapticStrength)
     }
 
@@ -112,7 +112,7 @@ class KlixFeedbackManagerTest {
     fun `init loads persisted preferences and preloads sounds`() {
         `when`(mockPrefs.getBoolean(KlixFeedbackManager.KEY_SOUND_ENABLED, true)).thenReturn(false)
         `when`(mockPrefs.getBoolean(KlixFeedbackManager.KEY_HAPTICS_ENABLED, true)).thenReturn(true)
-        `when`(mockPrefs.getFloat(KlixFeedbackManager.KEY_SOUND_VOLUME, 0.75f)).thenReturn(1.4f)
+        `when`(mockPrefs.getFloat(KlixFeedbackManager.KEY_SOUND_VOLUME, 0.85f)).thenReturn(1.4f)
         `when`(mockPrefs.getString(KlixFeedbackManager.KEY_HAPTIC_STRENGTH, HapticStrength.SOFT.name))
             .thenReturn(HapticStrength.WHISPER.name)
 
@@ -162,7 +162,7 @@ class KlixFeedbackManagerTest {
 
         KlixFeedbackManager.perform(KlixFeedbackEvent.SUCCESS, context = mockContext)
         assertEquals(1, fakeSound.played.size)
-        assertEquals(KlixSoundEffect.SUCCESS_CHIME, fakeSound.played[0].first)
+        assertEquals(KlixSoundEffect.CELEBRATION, fakeSound.played[0].first)
         assertEquals(1, fakeHaptic.triggered.size)
         assertEquals(KlixHapticType.SUCCESS to HapticStrength.SOFT, fakeHaptic.triggered[0])
 
@@ -205,9 +205,9 @@ class KlixFeedbackManagerTest {
     }
 
     @Test
-    fun `FeedbackAudioMath applies quadratic perceptual gain and safe bounds`() {
+    fun `FeedbackAudioMath applies linear gain and safe bounds`() {
         assertEquals(0f, FeedbackAudioMath.computeGain(0f, 0.8f), 0.0001f)
-        assertEquals(0.20f, FeedbackAudioMath.computeGain(0.5f, 0.8f), 0.0001f)
+        assertEquals(0.40f, FeedbackAudioMath.computeGain(0.5f, 0.8f), 0.0001f)
         assertEquals(0.80f, FeedbackAudioMath.computeGain(1.0f, 0.8f), 0.0001f)
 
         assertEquals(0.95f, FeedbackAudioMath.computePitchRate(1.0f, 0.05f, 0.0f), 0.0001f)
@@ -251,11 +251,16 @@ class KlixFeedbackManagerTest {
         KlixFeedbackManager.performTypingDiff("ab", "abc", context = mockContext)
         assertEquals(1, fakeSound.played.size)
 
-        // Tile pops and general UI feedback still work when only typing sounds are muted
+        // Soft taps, game loss, and celebration still work when only typing sounds are muted
         fakeTimeMs += 200L
-        KlixFeedbackManager.perform(KlixFeedbackEvent.TILE_POP, context = mockContext)
+        KlixFeedbackManager.perform(KlixFeedbackEvent.SOFT_TAP, context = mockContext)
         assertEquals(2, fakeSound.played.size)
-        assertEquals(KlixSoundEffect.TILE_POP, fakeSound.played[1].first)
+        assertEquals(KlixSoundEffect.SOFT_TAP, fakeSound.played[1].first)
+
+        fakeTimeMs += 300L
+        KlixFeedbackManager.perform(KlixFeedbackEvent.GAME_LOSS, context = mockContext)
+        assertEquals(3, fakeSound.played.size)
+        assertEquals(KlixSoundEffect.GAME_LOSS, fakeSound.played[2].first)
     }
 }
 

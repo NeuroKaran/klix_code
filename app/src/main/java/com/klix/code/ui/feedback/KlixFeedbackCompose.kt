@@ -43,7 +43,7 @@ class KlixFeedbackController(
     fun error() = perform(KlixFeedbackEvent.ERROR)
     fun countdownTick(pitchScale: Float = 1.0f) = perform(KlixFeedbackEvent.COUNTDOWN_TICK, pitchScale)
     fun arenaGo() = perform(KlixFeedbackEvent.ARENA_GO)
-    fun tilePop(pitchScale: Float = 1.0f) = perform(KlixFeedbackEvent.TILE_POP, pitchScale)
+    fun gameLoss() = perform(KlixFeedbackEvent.GAME_LOSS)
     fun memoryReveal() = perform(KlixFeedbackEvent.MEMORY_REVEAL)
     fun roundClear() = perform(KlixFeedbackEvent.ROUND_CLEAR)
     fun mechKey() = perform(KlixFeedbackEvent.MECH_KEY)

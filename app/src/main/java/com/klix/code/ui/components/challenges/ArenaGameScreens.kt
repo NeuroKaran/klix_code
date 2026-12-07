@@ -1012,12 +1012,12 @@ fun ArenaMatchResultScreen(
     val feedback = rememberKlixFeedback()
 
     LaunchedEffect(state.matchId) {
-        if (state.isMultiplayer || state.gameType == ArenaGameType.CODING_SPRINT) {
+        if (state.isMultiplayer) {
             val isWinner = state.placements.firstOrNull()?.isCurrentUser == true
-            if (state.isNewPersonalBest || isWinner) {
+            if (isWinner) {
                 feedback.celebration()
             } else {
-                feedback.success()
+                feedback.gameLoss()
             }
         }
     }

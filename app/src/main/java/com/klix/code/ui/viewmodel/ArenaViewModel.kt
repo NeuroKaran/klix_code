@@ -798,7 +798,7 @@ class ArenaViewModel @JvmOverloads constructor(
                                     mistakeCount = active.mistakes
                                 )
                                 emitAudioCue(
-                                    if (active.tablesSolved > 0) KlixFeedbackEvent.CELEBRATION else KlixFeedbackEvent.SUCCESS
+                                    if (active.tablesSolved > 0) KlixFeedbackEvent.CELEBRATION else KlixFeedbackEvent.GAME_LOSS
                                 )
                             }
                             break
@@ -846,7 +846,7 @@ class ArenaViewModel @JvmOverloads constructor(
             val tableCleared = completedCount >= totalCells
             val fraction = completedCount.toFloat() / totalCells.coerceAtLeast(1)
             val tapPitch = 0.88f + (fraction * 0.36f)
-            emitAudioCue(KlixFeedbackEvent.TILE_POP, pitchScale = tapPitch)
+            emitAudioCue(KlixFeedbackEvent.SOFT_TAP, pitchScale = tapPitch)
 
             if (tableCleared) {
                 val newTablesSolved = active.tablesSolved + 1
@@ -983,7 +983,7 @@ class ArenaViewModel @JvmOverloads constructor(
             schulteTablesSolved = active.tablesSolved
         )
         emitAudioCue(
-            if (active.tablesSolved > 0) KlixFeedbackEvent.CELEBRATION else KlixFeedbackEvent.SUCCESS
+            if (active.tablesSolved > 0) KlixFeedbackEvent.CELEBRATION else KlixFeedbackEvent.GAME_LOSS
         )
     }
 
@@ -1033,7 +1033,7 @@ class ArenaViewModel @JvmOverloads constructor(
             val newRecalled = active.recalledIndices + index
             val roundCompleted = newRecalled.size >= active.targetIndices.size
             val tilePitch = 0.92f + ((newRecalled.size - 1).coerceAtMost(8) * 0.055f)
-            emitAudioCue(KlixFeedbackEvent.TILE_POP, pitchScale = tilePitch)
+            emitAudioCue(KlixFeedbackEvent.SOFT_TAP, pitchScale = tilePitch)
 
             if (!roundCompleted) {
                 val updated = active.copy(
@@ -1150,8 +1150,10 @@ class ArenaViewModel @JvmOverloads constructor(
     private fun finishSoloBlockMemory(active: ActiveArenaGameState.BlockMemoryPlaying, elapsedMs: Long) {
         stopActiveGameLoops()
         val reachedRound = if (active.round > 1 || active.score > 0) active.round else 1
-        if (active.livesLeft > 0 && active.round < active.maxRounds) {
-            emitAudioCue(if (active.score > 0) KlixFeedbackEvent.SUCCESS else KlixFeedbackEvent.ERROR)
+        if (active.livesLeft <= 0) {
+            emitAudioCue(KlixFeedbackEvent.GAME_LOSS)
+        } else if (active.round < active.maxRounds) {
+            emitAudioCue(if (active.score > 0) KlixFeedbackEvent.CELEBRATION else KlixFeedbackEvent.GAME_LOSS)
         }
         recordSoloMatchResult(
             matchId = active.matchId,
@@ -1249,8 +1251,11 @@ class ArenaViewModel @JvmOverloads constructor(
                     mistakeCount = (outcome.totalCount - outcome.passedCount).coerceAtLeast(0)
                 )
 
-                if (outcome.allPassed && !curr.isMultiplayer) {
-                    finishSoloCodingSprint(updated, solveTime ?: elapsed)
+                if (outcome.allPassed) {
+                    emitAudioCue(KlixFeedbackEvent.CELEBRATION)
+                    if (!curr.isMultiplayer) {
+                        finishSoloCodingSprint(updated, solveTime ?: elapsed)
+                    }
                 }
             } catch (e: Exception) {
                 val curr = _uiState.value.activeGame as? ActiveArenaGameState.CodingSprintPlaying ?: return@launch
@@ -1266,6 +1271,9 @@ class ArenaViewModel @JvmOverloads constructor(
 
     private fun finishSoloCodingSprint(active: ActiveArenaGameState.CodingSprintPlaying, elapsedMs: Long) {
         stopActiveGameLoops()
+        if (!active.solved) {
+            emitAudioCue(KlixFeedbackEvent.GAME_LOSS)
+        }
         val solvedTime = active.solveTimeMs
         val metric = if (solvedTime != null) {
             "${active.passedTests}/${active.totalTests} tests • ${SchulteTableEngine.formatDurationSeconds(solvedTime)}"
@@ -1369,6 +1377,7 @@ class ArenaViewModel @JvmOverloads constructor(
             blockMemoryScore = blockMemoryScore,
             codingSprintSolvedTimeMs = codingSprintSolvedTimeMs
         )
+        try { StreakManager.recordActivityRun(getApplication()) } catch (_: Throwable) {}
 
         val playerName = _uiState.value.localPlayerName
         val placement = ArenaMatchPlacement(
@@ -1396,6 +1405,7 @@ class ArenaViewModel @JvmOverloads constructor(
             blockMemoryScore = blockMemoryScore,
             codingSprintSolvedTimeMs = codingSprintSolvedTimeMs
         )
+        try { StreakManager.recordActivityRun(getApplication()) } catch (_: Throwable) {}
 
         _uiState.update { state ->
             state.copy(
@@ -1476,7 +1486,9 @@ class ArenaViewModel @JvmOverloads constructor(
                 blockMemoryLevelReached = blockLevel,
                 blockMemoryScore = blockScore,
                 codingSprintSolvedTimeMs = sprintSolveTime
-            )
+            ).also {
+                try { StreakManager.recordActivityRun(getApplication()) } catch (_: Throwable) {}
+            }
         } else {
             _uiState.value.rankings
         }

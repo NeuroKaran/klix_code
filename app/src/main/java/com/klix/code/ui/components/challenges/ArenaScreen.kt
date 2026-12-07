@@ -773,6 +773,7 @@ private fun ScoreboardTabChip(
     isDark: Boolean,
     onClick: () -> Unit
 ) {
+    val feedback = rememberKlixFeedback()
     Box(
         modifier = Modifier
             .clip(CircleShape)
@@ -783,7 +784,10 @@ private fun ScoreboardTabChip(
                     Color.Transparent
                 }
             )
-            .clickable(onClick = onClick)
+            .clickable {
+                feedback.softTap()
+                onClick()
+            }
             .padding(horizontal = 12.dp, vertical = 5.dp)
     ) {
         Text(
@@ -1159,6 +1163,7 @@ private fun ArenaChallengeCard(
     }
     val arrowBg = if (isDark) Color(0xFFD5FB66) else Color(0xFF0C0D14)
     val arrowTint = if (isDark) Color(0xFF0C0D14) else Color.White
+    val feedback = rememberKlixFeedback()
 
     Row(
         modifier = Modifier
@@ -1171,7 +1176,10 @@ private fun ArenaChallengeCard(
             )
             .clip(RoundedCornerShape(24.dp))
             .background(cardBg)
-            .clickable(onClick = onClick)
+            .clickable {
+                feedback.softTap()
+                onClick()
+            }
             .pressEffect(0.97f)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1264,6 +1272,7 @@ private fun ArenaBottomActionBar(
     onLeaveRoom: () -> Unit
 ) {
     val localReady = uiState.roomPlayers.firstOrNull { it.isCurrentUser }?.isReady == true
+    val feedback = rememberKlixFeedback()
     val leftText = when (uiState.connectionMode) {
         ArenaConnectionMode.SOLO -> "Host Arena"
         ArenaConnectionMode.HOST -> "Room #${uiState.roomCode.orEmpty()}"
@@ -1300,6 +1309,7 @@ private fun ArenaBottomActionBar(
                     }
                 )
                 .clickable {
+                    feedback.softTap()
                     when (uiState.connectionMode) {
                         ArenaConnectionMode.SOLO, ArenaConnectionMode.HOST -> onHostClick()
                         ArenaConnectionMode.CLIENT -> onToggleReady()
@@ -1333,6 +1343,7 @@ private fun ArenaBottomActionBar(
                 .clip(CircleShape)
                 .background(if (isDark) Color(0xFF23293D) else Color(0xFF0C0D14))
                 .clickable {
+                    feedback.softTap()
                     when (uiState.connectionMode) {
                         ArenaConnectionMode.SOLO -> onJoinHotspotClick()
                         ArenaConnectionMode.HOST, ArenaConnectionMode.CLIENT -> onLeaveRoom()
@@ -1370,6 +1381,7 @@ private fun ArenaChallengeLaunchDialog(
     var selectedSchulteGridSize by remember { mutableStateOf(SchulteTableEngine.DEFAULT_GRID_SIZE) }
     val isClient = uiState.connectionMode == ArenaConnectionMode.CLIENT
     val isHost = uiState.connectionMode == ArenaConnectionMode.HOST
+    val feedback = rememberKlixFeedback()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1453,7 +1465,10 @@ private fun ArenaChallengeLaunchDialog(
             when {
                 isClient -> {
                     Button(
-                        onClick = onToggleReady,
+                        onClick = {
+                            feedback.softTap()
+                            onToggleReady()
+                        },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color(0xFFD5FB66),
@@ -1465,7 +1480,10 @@ private fun ArenaChallengeLaunchDialog(
                 }
                 isHost -> {
                     Button(
-                        onClick = { onStart(selectedChallengeId, selectedSchulteGridSize) },
+                        onClick = {
+                            feedback.softTap()
+                            onStart(selectedChallengeId, selectedSchulteGridSize)
+                        },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color(0xFFD5FB66),
@@ -1477,7 +1495,10 @@ private fun ArenaChallengeLaunchDialog(
                 }
                 else -> {
                     Button(
-                        onClick = { onStart(selectedChallengeId, selectedSchulteGridSize) },
+                        onClick = {
+                            feedback.softTap()
+                            onStart(selectedChallengeId, selectedSchulteGridSize)
+                        },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color(0xFFD5FB66),
@@ -1492,7 +1513,10 @@ private fun ArenaChallengeLaunchDialog(
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (!isHost && !isClient) {
-                    TextButton(onClick = onHostNow) {
+                    TextButton(onClick = {
+                        feedback.softTap()
+                        onHostNow()
+                    }) {
                         Text(
                             text = "Host Match",
                             color = if (isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8),
@@ -1500,7 +1524,10 @@ private fun ArenaChallengeLaunchDialog(
                         )
                     }
                 }
-                TextButton(onClick = onDismiss) {
+                TextButton(onClick = {
+                    feedback.softTap()
+                    onDismiss()
+                }) {
                     Text("Cancel", color = KlixInkSecondary)
                 }
             }
@@ -1515,6 +1542,7 @@ private fun ChallengePickChip(
     isDark: Boolean,
     onClick: () -> Unit
 ) {
+    val feedback = rememberKlixFeedback()
     Box(
         modifier = Modifier
             .clip(CircleShape)
@@ -1522,7 +1550,10 @@ private fun ChallengePickChip(
                 if (selected) Color(0xFFD5FB66)
                 else if (isDark) Color(0xFF232C46) else Color(0xFFEDF2F8)
             )
-            .clickable(onClick = onClick)
+            .clickable {
+                feedback.softTap()
+                onClick()
+            }
             .padding(horizontal = 11.dp, vertical = 6.dp)
     ) {
         Text(

@@ -534,26 +534,6 @@ fun SoundHapticsSettingsPanel(
                         modifier = Modifier.weight(1f)
                     )
                     FeedbackPreviewPill(
-                        label = "Sheet Glide",
-                        icon = Icons.Default.Layers,
-                        enabled = badgePositive,
-                        onClick = { feedback.sheetOpen() },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FeedbackPreviewPill(
-                        label = "Success Chime",
-                        icon = Icons.Default.CheckCircle,
-                        enabled = badgePositive,
-                        onClick = { feedback.success() },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FeedbackPreviewPill(
                         label = "Celebration",
                         icon = Icons.Default.AutoAwesome,
                         enabled = badgePositive,
@@ -574,10 +554,10 @@ fun SoundHapticsSettingsPanel(
                         modifier = Modifier.weight(1f)
                     )
                     FeedbackPreviewPill(
-                        label = "Tile Pop",
+                        label = "Defeat Cue",
                         icon = Icons.Default.GridView,
                         enabled = badgePositive,
-                        onClick = { feedback.tilePop() },
+                        onClick = { feedback.gameLoss() },
                         modifier = Modifier.weight(1f)
                     )
                 }

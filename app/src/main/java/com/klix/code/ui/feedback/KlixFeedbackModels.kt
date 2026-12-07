@@ -16,27 +16,24 @@ enum class KlixSoundEffect(
     val pitchJitter: Float,
     val minIntervalMs: Long
 ) {
-    SOFT_TAP(baseGain = 0.72f, pitchJitter = 0.045f, minIntervalMs = 28L),
-    KEY_TICK(baseGain = 0.65f, pitchJitter = 0.060f, minIntervalMs = 22L),
-    NAV_SWITCH(baseGain = 0.76f, pitchJitter = 0.020f, minIntervalMs = 55L),
-    SHEET_OPEN(baseGain = 0.78f, pitchJitter = 0.015f, minIntervalMs = 90L),
-    SHEET_CLOSE(baseGain = 0.74f, pitchJitter = 0.015f, minIntervalMs = 80L),
-    TOGGLE_ON(baseGain = 0.80f, pitchJitter = 0.0f, minIntervalMs = 55L),
-    TOGGLE_OFF(baseGain = 0.74f, pitchJitter = 0.0f, minIntervalMs = 55L),
-    SUCCESS_CHIME(baseGain = 0.86f, pitchJitter = 0.0f, minIntervalMs = 180L),
-    CELEBRATION(baseGain = 0.92f, pitchJitter = 0.0f, minIntervalMs = 300L),
-    GENTLE_ERROR(baseGain = 0.82f, pitchJitter = 0.0f, minIntervalMs = 140L),
-    AGENT_SEND(baseGain = 0.78f, pitchJitter = 0.020f, minIntervalMs = 80L),
-    AGENT_REPLY(baseGain = 0.84f, pitchJitter = 0.0f, minIntervalMs = 250L),
-    COUNTDOWN_TICK(baseGain = 0.82f, pitchJitter = 0.0f, minIntervalMs = 120L),
-    ARENA_GO(baseGain = 0.88f, pitchJitter = 0.0f, minIntervalMs = 200L),
-    MECH_KEY(baseGain = 0.78f, pitchJitter = 0.055f, minIntervalMs = 14L),
-    MECH_SPACE(baseGain = 0.82f, pitchJitter = 0.030f, minIntervalMs = 18L),
-    MECH_ENTER(baseGain = 0.86f, pitchJitter = 0.020f, minIntervalMs = 24L),
-    MECH_BACKSPACE(baseGain = 0.76f, pitchJitter = 0.040f, minIntervalMs = 14L),
-    TILE_POP(baseGain = 0.90f, pitchJitter = 0.0f, minIntervalMs = 18L),
-    MEMORY_REVEAL(baseGain = 0.86f, pitchJitter = 0.0f, minIntervalMs = 120L),
-    ROUND_CLEAR(baseGain = 0.92f, pitchJitter = 0.0f, minIntervalMs = 160L)
+    SOFT_TAP(baseGain = 0.94f, pitchJitter = 0.025f, minIntervalMs = 18L),
+    KEY_TICK(baseGain = 0.88f, pitchJitter = 0.050f, minIntervalMs = 18L),
+    NAV_SWITCH(baseGain = 0.92f, pitchJitter = 0.020f, minIntervalMs = 55L),
+    TOGGLE_ON(baseGain = 0.94f, pitchJitter = 0.0f, minIntervalMs = 55L),
+    TOGGLE_OFF(baseGain = 0.90f, pitchJitter = 0.0f, minIntervalMs = 55L),
+    CELEBRATION(baseGain = 1.0f, pitchJitter = 0.0f, minIntervalMs = 260L),
+    GENTLE_ERROR(baseGain = 0.94f, pitchJitter = 0.0f, minIntervalMs = 140L),
+    GAME_LOSS(baseGain = 0.98f, pitchJitter = 0.0f, minIntervalMs = 260L),
+    AGENT_SEND(baseGain = 0.92f, pitchJitter = 0.020f, minIntervalMs = 80L),
+    AGENT_REPLY(baseGain = 0.96f, pitchJitter = 0.0f, minIntervalMs = 250L),
+    COUNTDOWN_TICK(baseGain = 0.94f, pitchJitter = 0.0f, minIntervalMs = 120L),
+    ARENA_GO(baseGain = 0.98f, pitchJitter = 0.0f, minIntervalMs = 200L),
+    MECH_KEY(baseGain = 0.92f, pitchJitter = 0.055f, minIntervalMs = 14L),
+    MECH_SPACE(baseGain = 0.95f, pitchJitter = 0.030f, minIntervalMs = 18L),
+    MECH_ENTER(baseGain = 0.96f, pitchJitter = 0.020f, minIntervalMs = 24L),
+    MECH_BACKSPACE(baseGain = 0.90f, pitchJitter = 0.040f, minIntervalMs = 14L),
+    MEMORY_REVEAL(baseGain = 0.95f, pitchJitter = 0.0f, minIntervalMs = 120L),
+    ROUND_CLEAR(baseGain = 0.98f, pitchJitter = 0.0f, minIntervalMs = 160L)
 }
 
 enum class KlixHapticType(val minIntervalMs: Long) {
@@ -58,22 +55,22 @@ enum class KlixFeedbackEvent(
     KEY_TICK(KlixSoundEffect.KEY_TICK, KlixHapticType.MICRO_TICK),
     NAV_TAB(KlixSoundEffect.NAV_SWITCH, KlixHapticType.SELECTION_SHIFT),
     TAB_SWITCH(KlixSoundEffect.NAV_SWITCH, KlixHapticType.MICRO_TICK),
-    SHEET_OPEN(KlixSoundEffect.SHEET_OPEN, KlixHapticType.SHEET_OPEN),
-    SHEET_CLOSE(KlixSoundEffect.SHEET_CLOSE, KlixHapticType.SHEET_CLOSE),
+    SHEET_OPEN(KlixSoundEffect.SOFT_TAP, KlixHapticType.SHEET_OPEN),
+    SHEET_CLOSE(KlixSoundEffect.SOFT_TAP, KlixHapticType.SHEET_CLOSE),
     TOGGLE_ON(KlixSoundEffect.TOGGLE_ON, KlixHapticType.SELECTION_SHIFT),
     TOGGLE_OFF(KlixSoundEffect.TOGGLE_OFF, KlixHapticType.MICRO_TICK),
     AGENT_SEND(KlixSoundEffect.AGENT_SEND, KlixHapticType.SOFT_TAP),
     AGENT_REPLY(KlixSoundEffect.AGENT_REPLY, KlixHapticType.SELECTION_SHIFT),
-    SUCCESS(KlixSoundEffect.SUCCESS_CHIME, KlixHapticType.SUCCESS),
+    SUCCESS(KlixSoundEffect.CELEBRATION, KlixHapticType.SUCCESS),
     CELEBRATION(KlixSoundEffect.CELEBRATION, KlixHapticType.CELEBRATION),
     ERROR(KlixSoundEffect.GENTLE_ERROR, KlixHapticType.GENTLE_WARNING),
+    GAME_LOSS(KlixSoundEffect.GAME_LOSS, KlixHapticType.GENTLE_WARNING),
     COUNTDOWN_TICK(KlixSoundEffect.COUNTDOWN_TICK, KlixHapticType.MICRO_TICK),
     ARENA_GO(KlixSoundEffect.ARENA_GO, KlixHapticType.SUCCESS),
     MECH_KEY(KlixSoundEffect.MECH_KEY, null),
     MECH_SPACE(KlixSoundEffect.MECH_SPACE, null),
     MECH_ENTER(KlixSoundEffect.MECH_ENTER, KlixHapticType.MICRO_TICK),
     MECH_BACKSPACE(KlixSoundEffect.MECH_BACKSPACE, null),
-    TILE_POP(KlixSoundEffect.TILE_POP, KlixHapticType.MICRO_TICK),
     MEMORY_REVEAL(KlixSoundEffect.MEMORY_REVEAL, KlixHapticType.SELECTION_SHIFT),
     ROUND_CLEAR(KlixSoundEffect.ROUND_CLEAR, KlixHapticType.SUCCESS),
     HAPTIC_ONLY_TICK(null, KlixHapticType.MICRO_TICK)
@@ -83,7 +80,7 @@ data class KlixFeedbackSettings(
     val soundEffectsEnabled: Boolean = true,
     val typingSoundsEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
-    val soundVolume: Float = 0.75f,
+    val soundVolume: Float = 0.85f,
     val hapticStrength: HapticStrength = HapticStrength.SOFT
 )
 
@@ -93,14 +90,13 @@ data class KlixFeedbackSettings(
  */
 object FeedbackAudioMath {
     /**
-     * Maps a linear 0..1 UI slider quadratically to perceptual gain so volume changes
-     * feel smooth across the whole travel rather than jumping at the bottom fifth.
+     * Maps a linear 0..1 UI slider directly to gain so media SFX remain crisp and
+     * clearly audible across normal playback levels.
      */
     fun computeGain(userVolume: Float, baseGain: Float): Float {
         val clampedVol = userVolume.coerceIn(0f, 1f)
         if (clampedVol <= 0.001f) return 0f
-        val perceptual = clampedVol * clampedVol
-        return (perceptual * baseGain).coerceIn(0f, 1f)
+        return (clampedVol * baseGain).coerceIn(0f, 1f)
     }
 
     /**

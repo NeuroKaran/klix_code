@@ -36,7 +36,6 @@ internal class KlixSoundPlayer : SoundPlaybackSink {
     override fun play(context: Context, effect: KlixSoundEffect, gain: Float, pitchRate: Float) {
         if (gain <= 0.001f) return
         val appContext = context.applicationContext ?: context
-        if (!isOutputAllowed(appContext)) return
 
         val pool = ensureInitialized(appContext) ?: return
         val soundId = soundIds[effect] ?: return
@@ -70,8 +69,8 @@ internal class KlixSoundPlayer : SoundPlaybackSink {
             soundPool?.let { return@synchronized it }
             try {
                 val attributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
 
                 val pool = SoundPool.Builder()
@@ -113,42 +112,16 @@ internal class KlixSoundPlayer : SoundPlaybackSink {
         }
     }
 
-    private fun isOutputAllowed(context: Context): Boolean {
-        return try {
-            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                ?: return true
-            if (audioManager.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
-                return true
-            }
-            // In Silent or Vibrate mode, stay silent on speaker but allow private headphone playback
-            val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            outputs.any { device ->
-                when (device.type) {
-                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                    AudioDeviceInfo.TYPE_USB_HEADSET -> true
-                    else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                        device.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-                }
-            }
-        } catch (_: Throwable) {
-            true
-        }
-    }
-
     companion object {
         fun resolveRawRes(effect: KlixSoundEffect): Int = when (effect) {
             KlixSoundEffect.SOFT_TAP -> R.raw.sfx_soft_tap
             KlixSoundEffect.KEY_TICK -> R.raw.sfx_key_tick
             KlixSoundEffect.NAV_SWITCH -> R.raw.sfx_nav_switch
-            KlixSoundEffect.SHEET_OPEN -> R.raw.sfx_sheet_open
-            KlixSoundEffect.SHEET_CLOSE -> R.raw.sfx_sheet_close
             KlixSoundEffect.TOGGLE_ON -> R.raw.sfx_toggle_on
             KlixSoundEffect.TOGGLE_OFF -> R.raw.sfx_toggle_off
-            KlixSoundEffect.SUCCESS_CHIME -> R.raw.sfx_success_chime
             KlixSoundEffect.CELEBRATION -> R.raw.sfx_celebration
             KlixSoundEffect.GENTLE_ERROR -> R.raw.sfx_gentle_error
+            KlixSoundEffect.GAME_LOSS -> R.raw.sfx_game_loss
             KlixSoundEffect.AGENT_SEND -> R.raw.sfx_agent_send
             KlixSoundEffect.AGENT_REPLY -> R.raw.sfx_agent_reply
             KlixSoundEffect.COUNTDOWN_TICK -> R.raw.sfx_countdown_tick
@@ -157,7 +130,6 @@ internal class KlixSoundPlayer : SoundPlaybackSink {
             KlixSoundEffect.MECH_SPACE -> R.raw.sfx_mech_space
             KlixSoundEffect.MECH_ENTER -> R.raw.sfx_mech_enter
             KlixSoundEffect.MECH_BACKSPACE -> R.raw.sfx_mech_backspace
-            KlixSoundEffect.TILE_POP -> R.raw.sfx_tile_pop
             KlixSoundEffect.MEMORY_REVEAL -> R.raw.sfx_memory_reveal
             KlixSoundEffect.ROUND_CLEAR -> R.raw.sfx_round_clear
         }

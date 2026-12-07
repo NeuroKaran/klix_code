@@ -44,6 +44,7 @@ import com.klix.code.data.challenges.ChallengeLanguage
 import com.klix.code.data.challenges.ChallengeProfileState
 import com.klix.code.data.challenges.CodingChallenge
 import com.klix.code.ui.components.glass.pressEffect
+import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixInkPrimary
 import com.klix.code.ui.theme.KlixInkSecondary
 import com.klix.code.ui.theme.KlixTypography
@@ -66,6 +67,7 @@ fun DailyChallengesFolderCard(
 ) {
     val isDark = LocalIsDarkTheme.current
     val interactionSource = remember { MutableInteractionSource() }
+    val feedback = rememberKlixFeedback()
 
     val folderBackBrush = if (isDark) {
         Brush.verticalGradient(listOf(Color(0xFF232C46), Color(0xFF1A2238)))
@@ -96,7 +98,10 @@ fun DailyChallengesFolderCard(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    feedback.softTap()
+                    onClick()
+                }
             )
             .pressEffect(0.97f)
     ) {
