@@ -10,6 +10,24 @@ enum class MessageRole {
     ASSISTANT
 }
 
+enum class AttachmentKind {
+    IMAGE,
+    VIDEO,
+    FILE
+}
+
+data class ChatAttachment(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val kind: AttachmentKind,
+    val displayName: String,
+    val mimeType: String,
+    val sizeBytes: Long = 0L,
+    val localPath: String? = null,
+    val uriString: String? = null,
+    val durationMs: Long? = null,
+    val textPreview: String? = null
+)
+
 data class ChatMessage(
     val id: String = java.util.UUID.randomUUID().toString(),
     val role: MessageRole,
@@ -18,7 +36,8 @@ data class ChatMessage(
     val toolCalls: List<ToolCallRequest> = emptyList(),
     val toolResults: List<ToolCallResult> = emptyList(),
     val timestamp: Long = System.currentTimeMillis(),
-    val command: String? = null
+    val command: String? = null,
+    val attachments: List<ChatAttachment> = emptyList()
 )
 
 data class ProviderTurnRequest(

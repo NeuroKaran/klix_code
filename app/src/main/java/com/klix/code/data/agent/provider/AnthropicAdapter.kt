@@ -18,11 +18,11 @@ class AnthropicAdapter(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(90, TimeUnit.SECONDS)
         .build()
 ) : ModelProviderAdapter {
 
-    override suspend fun sendTurn(request: ProviderTurnRequest): ProviderTurnResponse = withContext(Dispatchers.IO) {
+    internal fun buildRequestPayload(request: ProviderTurnRequest): JSONObject {
         val root = JSONObject()
         root.put("model", request.model)
         root.put("system", request.systemPrompt)
@@ -61,6 +61,10 @@ class AnthropicAdapter(
         for (msg in request.messages) {
             val role = if (msg.role == MessageRole.USER) "user" else "assistant"
             val contentArray = JSONArray()
+
+            for (att in msg.attachments) {
+                appendAttachmentBlocks(att, contentArray)
+            }
 
             if (msg.content.isNotBlank()) {
                 val textBlock = JSONObject()
@@ -109,6 +113,90 @@ class AnthropicAdapter(
             }
         }
         root.put("messages", messagesArray)
+        return root
+    }
+
+    private fun appendAttachmentBlocks(att: ChatAttachment, contentArray: JSONArray) {
+        when (att.kind) {
+            AttachmentKind.IMAGE -> {
+                val b64 = ChatAttachmentHelper.readBytesBase64(att)
+                if (b64 != null) {
+                    val mediaType = if (att.mimeType.lowercase() in setOf("image/jpeg", "image/png", "image/gif", "image/webp")) {
+                        att.mimeType
+                    } else {
+                        "image/jpeg"
+                    }
+                    contentArray.put(
+                        JSONObject()
+                            .put("type", "image")
+                            .put(
+                                "source",
+                                JSONObject()
+                                    .put("type", "base64")
+                                    .put("media_type", mediaType)
+                                    .put("data", b64)
+                            )
+                    )
+                } else {
+                    contentArray.put(
+                        JSONObject()
+                            .put("type", "text")
+                            .put("text", ChatAttachmentHelper.formatAttachmentTextBlock(att))
+                    )
+                }
+            }
+            AttachmentKind.VIDEO -> {
+                contentArray.put(
+                    JSONObject()
+                        .put("type", "text")
+                        .put("text", ChatAttachmentHelper.formatAttachmentTextBlock(att))
+                )
+                val frames = att.localPath?.let { ChatAttachmentHelper.extractVideoKeyFramesBase64(it, maxFrames = 4) }.orEmpty()
+                for (frameB64 in frames) {
+                    contentArray.put(
+                        JSONObject()
+                            .put("type", "image")
+                            .put(
+                                "source",
+                                JSONObject()
+                                    .put("type", "base64")
+                                    .put("media_type", "image/jpeg")
+                                    .put("data", frameB64)
+                            )
+                    )
+                }
+            }
+            AttachmentKind.FILE -> {
+                if (att.mimeType.equals("application/pdf", ignoreCase = true) &&
+                    att.sizeBytes <= ChatAttachmentHelper.MAX_INLINE_PDF_BYTES
+                ) {
+                    val b64 = ChatAttachmentHelper.readBytesBase64(att)
+                    if (b64 != null) {
+                        contentArray.put(
+                            JSONObject()
+                                .put("type", "document")
+                                .put(
+                                    "source",
+                                    JSONObject()
+                                        .put("type", "base64")
+                                        .put("media_type", "application/pdf")
+                                        .put("data", b64)
+                                )
+                        )
+                        return
+                    }
+                }
+                contentArray.put(
+                    JSONObject()
+                        .put("type", "text")
+                        .put("text", ChatAttachmentHelper.formatAttachmentTextBlock(att))
+                )
+            }
+        }
+    }
+
+    override suspend fun sendTurn(request: ProviderTurnRequest): ProviderTurnResponse = withContext(Dispatchers.IO) {
+        val root = buildRequestPayload(request)
 
         val requestBody = root.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val endpoint = request.customEndpoint?.ifBlank { null } ?: "https://api.anthropic.com/v1/messages"

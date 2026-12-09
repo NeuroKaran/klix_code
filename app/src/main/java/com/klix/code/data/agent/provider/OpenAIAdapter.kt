@@ -18,11 +18,11 @@ class OpenAIAdapter(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(90, TimeUnit.SECONDS)
         .build()
 ) : ModelProviderAdapter {
 
-    override suspend fun sendTurn(request: ProviderTurnRequest): ProviderTurnResponse = withContext(Dispatchers.IO) {
+    internal fun buildRequestPayload(request: ProviderTurnRequest): JSONObject {
         val root = JSONObject()
         root.put("model", request.model)
         root.put("temperature", request.temperature.toDouble())
@@ -42,7 +42,19 @@ class OpenAIAdapter(
             val msgObj = JSONObject()
             val role = if (msg.role == MessageRole.USER) "user" else "assistant"
             msgObj.put("role", role)
-            msgObj.put("content", msg.content.ifEmpty { JSONObject.NULL })
+
+            if (msg.role == MessageRole.USER && msg.attachments.isNotEmpty()) {
+                val contentArray = JSONArray()
+                if (msg.content.isNotBlank()) {
+                    contentArray.put(JSONObject().put("type", "text").put("text", msg.content))
+                }
+                for (att in msg.attachments) {
+                    appendAttachmentParts(att, contentArray)
+                }
+                msgObj.put("content", if (contentArray.length() > 0) contentArray else JSONObject.NULL)
+            } else {
+                msgObj.put("content", msg.content.ifEmpty { JSONObject.NULL })
+            }
 
             if (msg.toolCalls.isNotEmpty()) {
                 val toolCallsArr = JSONArray()
@@ -87,6 +99,72 @@ class OpenAIAdapter(
             }
             root.put("tools", toolsArray)
         }
+        return root
+    }
+
+    private fun appendAttachmentParts(att: ChatAttachment, contentArray: JSONArray) {
+        when (att.kind) {
+            AttachmentKind.IMAGE -> {
+                val b64 = ChatAttachmentHelper.readBytesBase64(att)
+                if (b64 != null) {
+                    contentArray.put(
+                        JSONObject()
+                            .put("type", "image_url")
+                            .put("image_url", JSONObject().put("url", "data:${att.mimeType};base64,$b64"))
+                    )
+                } else {
+                    contentArray.put(
+                        JSONObject()
+                            .put("type", "text")
+                            .put("text", ChatAttachmentHelper.formatAttachmentTextBlock(att))
+                    )
+                }
+            }
+            AttachmentKind.VIDEO -> {
+                contentArray.put(
+                    JSONObject()
+                        .put("type", "text")
+                        .put("text", ChatAttachmentHelper.formatAttachmentTextBlock(att))
+                )
+                val frames = att.localPath?.let { ChatAttachmentHelper.extractVideoKeyFramesBase64(it, maxFrames = 4) }.orEmpty()
+                for (frameB64 in frames) {
+                    contentArray.put(
+                        JSONObject()
+                            .put("type", "image_url")
+                            .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$frameB64"))
+                    )
+                }
+            }
+            AttachmentKind.FILE -> {
+                if (att.mimeType.equals("application/pdf", ignoreCase = true) &&
+                    att.sizeBytes <= ChatAttachmentHelper.MAX_INLINE_PDF_BYTES
+                ) {
+                    val b64 = ChatAttachmentHelper.readBytesBase64(att)
+                    if (b64 != null) {
+                        contentArray.put(
+                            JSONObject()
+                                .put("type", "file")
+                                .put(
+                                    "file",
+                                    JSONObject()
+                                        .put("filename", att.displayName)
+                                        .put("file_data", "data:application/pdf;base64,$b64")
+                                )
+                        )
+                        return
+                    }
+                }
+                contentArray.put(
+                    JSONObject()
+                        .put("type", "text")
+                        .put("text", ChatAttachmentHelper.formatAttachmentTextBlock(att))
+                )
+            }
+        }
+    }
+
+    override suspend fun sendTurn(request: ProviderTurnRequest): ProviderTurnResponse = withContext(Dispatchers.IO) {
+        val root = buildRequestPayload(request)
 
         val requestBody = root.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val endpoint = request.customEndpoint?.ifBlank { null } ?: "https://api.openai.com/v1/chat/completions"

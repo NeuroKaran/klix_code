@@ -4,14 +4,17 @@ import com.klix.code.data.agent.model.DiscoveredModel
 import com.klix.code.data.agent.model.ModelProvider
 import com.klix.code.data.agent.tools.AgentTools
 import com.klix.code.data.agent.tools.ToolCallRequest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -19,11 +22,11 @@ class GeminiAdapter(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(90, TimeUnit.SECONDS)
         .build()
 ) : ModelProviderAdapter {
 
-    override suspend fun sendTurn(request: ProviderTurnRequest): ProviderTurnResponse = withContext(Dispatchers.IO) {
+    internal suspend fun buildRequestPayload(request: ProviderTurnRequest): JSONObject {
         val root = JSONObject()
 
         // System instruction
@@ -52,6 +55,10 @@ class GeminiAdapter(
 
             if (msg.content.isNotBlank()) {
                 partsArray.put(JSONObject().put("text", msg.content))
+            }
+
+            for (att in msg.attachments) {
+                appendAttachmentParts(att, request.apiKey, partsArray)
             }
 
             for (tc in msg.toolCalls) {
@@ -120,6 +127,165 @@ class GeminiAdapter(
             genConfig.put("thinkingConfig", thinkingConfig)
         }
         root.put("generationConfig", genConfig)
+        return root
+    }
+
+    private suspend fun appendAttachmentParts(
+        att: ChatAttachment,
+        apiKey: String,
+        partsArray: JSONArray
+    ) {
+        when (att.kind) {
+            AttachmentKind.IMAGE -> {
+                val b64 = ChatAttachmentHelper.readBytesBase64(att)
+                if (b64 != null) {
+                    partsArray.put(
+                        JSONObject().put(
+                            "inline_data",
+                            JSONObject()
+                                .put("mime_type", att.mimeType)
+                                .put("data", b64)
+                        )
+                    )
+                } else {
+                    partsArray.put(JSONObject().put("text", ChatAttachmentHelper.formatAttachmentTextBlock(att)))
+                }
+            }
+            AttachmentKind.VIDEO -> {
+                val fileSize = att.localPath?.let { File(it).takeIf(File::exists)?.length() } ?: att.sizeBytes
+                if (fileSize in 1..ChatAttachmentHelper.MAX_INLINE_GEMINI_MEDIA_BYTES) {
+                    val b64 = ChatAttachmentHelper.readBytesBase64(att)
+                    if (b64 != null) {
+                        partsArray.put(
+                            JSONObject().put(
+                                "inline_data",
+                                JSONObject()
+                                    .put("mime_type", att.mimeType)
+                                    .put("data", b64)
+                            )
+                        )
+                        return
+                    }
+                }
+                val uploadedUri = if (apiKey.isNotBlank()) {
+                    uploadFileToGeminiFilesApi(att, apiKey)
+                } else null
+                if (uploadedUri != null) {
+                    partsArray.put(
+                        JSONObject().put(
+                            "file_data",
+                            JSONObject()
+                                .put("mime_type", att.mimeType)
+                                .put("file_uri", uploadedUri)
+                        )
+                    )
+                } else {
+                    partsArray.put(JSONObject().put("text", ChatAttachmentHelper.formatAttachmentTextBlock(att)))
+                    val frames = att.localPath?.let { ChatAttachmentHelper.extractVideoKeyFramesBase64(it, maxFrames = 4) }.orEmpty()
+                    for (frameB64 in frames) {
+                        partsArray.put(
+                            JSONObject().put(
+                                "inline_data",
+                                JSONObject()
+                                    .put("mime_type", "image/jpeg")
+                                    .put("data", frameB64)
+                            )
+                        )
+                    }
+                }
+            }
+            AttachmentKind.FILE -> {
+                if (att.mimeType.equals("application/pdf", ignoreCase = true) &&
+                    att.sizeBytes <= ChatAttachmentHelper.MAX_INLINE_PDF_BYTES
+                ) {
+                    val b64 = ChatAttachmentHelper.readBytesBase64(att)
+                    if (b64 != null) {
+                        partsArray.put(
+                            JSONObject().put(
+                                "inline_data",
+                                JSONObject()
+                                    .put("mime_type", "application/pdf")
+                                    .put("data", b64)
+                            )
+                        )
+                        return
+                    }
+                }
+                partsArray.put(JSONObject().put("text", ChatAttachmentHelper.formatAttachmentTextBlock(att)))
+            }
+        }
+    }
+
+    private suspend fun uploadFileToGeminiFilesApi(att: ChatAttachment, apiKey: String): String? {
+        val path = att.localPath ?: return null
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return null
+        return try {
+            val startBody = JSONObject()
+                .put("file", JSONObject().put("display_name", att.displayName))
+                .toString()
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+
+            val startReq = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/upload/v1beta/files?key=$apiKey")
+                .addHeader("X-Goog-Upload-Protocol", "resumable")
+                .addHeader("X-Goog-Upload-Command", "start")
+                .addHeader("X-Goog-Upload-Header-Content-Length", file.length().toString())
+                .addHeader("X-Goog-Upload-Header-Content-Type", att.mimeType)
+                .post(startBody)
+                .build()
+
+            val uploadUrl = client.newCall(startReq).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                resp.header("X-Goog-Upload-URL")
+            } ?: return null
+
+            val uploadReq = Request.Builder()
+                .url(uploadUrl)
+                .addHeader("Content-Length", file.length().toString())
+                .addHeader("X-Goog-Upload-Offset", "0")
+                .addHeader("X-Goog-Upload-Command", "upload, finalize")
+                .post(file.asRequestBody(att.mimeType.toMediaType()))
+                .build()
+
+            val fileJson = client.newCall(uploadReq).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val body = resp.body?.string() ?: return null
+                JSONObject(body).optJSONObject("file")
+            } ?: return null
+
+            val fileUri = fileJson.optString("uri").takeIf { it.isNotBlank() } ?: return null
+            val fileName = fileJson.optString("name").takeIf { it.isNotBlank() }
+            var state = fileJson.optString("state", "ACTIVE")
+
+            if (state == "PROCESSING" && fileName != null) {
+                repeat(15) {
+                    delay(1500)
+                    val pollReq = Request.Builder()
+                        .url("https://generativelanguage.googleapis.com/v1beta/$fileName?key=$apiKey")
+                        .get()
+                        .build()
+                    val pollState = client.newCall(pollReq).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        val body = resp.body?.string() ?: return@use null
+                        JSONObject(body).optString("state")
+                    }
+                    if (pollState == "ACTIVE") {
+                        state = "ACTIVE"
+                        return@repeat
+                    } else if (pollState == "FAILED") {
+                        return null
+                    }
+                }
+            }
+            if (state == "FAILED") null else fileUri
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override suspend fun sendTurn(request: ProviderTurnRequest): ProviderTurnResponse = withContext(Dispatchers.IO) {
+        val root = buildRequestPayload(request)
 
         val requestBody = root.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/${request.model}:generateContent?key=${request.apiKey}"

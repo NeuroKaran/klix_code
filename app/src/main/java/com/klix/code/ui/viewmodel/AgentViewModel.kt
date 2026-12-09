@@ -17,6 +17,9 @@ import com.klix.code.data.agent.harness.PendingQuestion
 import com.klix.code.data.agent.model.DiscoveredModel
 import com.klix.code.data.agent.model.ModelProvider
 import com.klix.code.data.agent.model.ProviderSettings
+import com.klix.code.data.agent.provider.AttachmentKind
+import com.klix.code.data.agent.provider.ChatAttachment
+import com.klix.code.data.agent.provider.ChatAttachmentHelper
 import com.klix.code.data.agent.provider.ChatMessage
 import com.klix.code.data.agent.provider.MessageRole
 import com.klix.code.data.agent.session.ChatSession
@@ -90,6 +93,16 @@ class AgentViewModel @JvmOverloads constructor(
 
     private val _isSlashCommandManagerOpen = MutableStateFlow(false)
     val isSlashCommandManagerOpen: StateFlow<Boolean> = _isSlashCommandManagerOpen.asStateFlow()
+
+    // Pending media & file attachments staged in the composer
+    private val _pendingAttachments = MutableStateFlow<List<ChatAttachment>>(emptyList())
+    val pendingAttachments: StateFlow<List<ChatAttachment>> = _pendingAttachments.asStateFlow()
+
+    private val _isImportingAttachments = MutableStateFlow(false)
+    val isImportingAttachments: StateFlow<Boolean> = _isImportingAttachments.asStateFlow()
+
+    private val _attachmentWarning = MutableStateFlow<String?>(null)
+    val attachmentWarning: StateFlow<String?> = _attachmentWarning.asStateFlow()
 
     // Active workspace context tracked for slash command template expansions and tool execution
     private var currentWorkspace: SandboxWorkspace? = null
@@ -219,10 +232,20 @@ class AgentViewModel @JvmOverloads constructor(
                 val current = currentList[index]
                 // Automatically assign descriptive title if default
                 val title = if (current.title == "New Chat" || current.title.startsWith("Chat ")) {
-                    val firstUserMsg = msgs.firstOrNull { it.role == MessageRole.USER }?.content
-                    if (!firstUserMsg.isNullOrBlank()) {
-                        firstUserMsg.lines().first().take(35).trim()
-                    } else current.title
+                    val firstUser = msgs.firstOrNull { it.role == MessageRole.USER }
+                    val firstUserMsg = firstUser?.content
+                    when {
+                        !firstUserMsg.isNullOrBlank() -> firstUserMsg.lines().first().take(35).trim()
+                        firstUser != null && firstUser.attachments.isNotEmpty() -> {
+                            val firstAtt = firstUser.attachments.first().displayName
+                            if (firstUser.attachments.size == 1) {
+                                firstAtt.take(35)
+                            } else {
+                                "${firstAtt.take(22)} +${firstUser.attachments.size - 1}"
+                            }
+                        }
+                        else -> current.title
+                    }
                 } else current.title
 
                 val updated = current.copy(
@@ -375,17 +398,61 @@ class AgentViewModel @JvmOverloads constructor(
         _isSlashCommandManagerOpen.value = open ?: !_isSlashCommandManagerOpen.value
     }
 
-    fun sendPrompt(prompt: String) {
-        val trimmed = prompt.trim()
-        if (trimmed.startsWith("/")) {
-            handleSlashCommand(trimmed)
-            return
+    fun addAttachmentsFromUris(uris: List<Uri>, fallbackKind: AttachmentKind? = null) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _isImportingAttachments.value = true
+            try {
+                val result = ChatAttachmentHelper.importFromUris(
+                    context = getApplication(),
+                    uris = uris,
+                    fallbackKind = fallbackKind
+                )
+                if (result.attachments.isNotEmpty()) {
+                    _pendingAttachments.value = _pendingAttachments.value + result.attachments
+                }
+                if (result.skippedNames.isNotEmpty()) {
+                    _attachmentWarning.value = "Skipped ${result.skippedNames.size} file(s) over size limit or unreadable: ${result.skippedNames.joinToString(", ")}"
+                }
+            } finally {
+                _isImportingAttachments.value = false
+            }
         }
-        syncHarnessConfig()
-        harness.startTask(prompt)
     }
 
-    private fun handleSlashCommand(rawPrompt: String) {
+    fun removePendingAttachment(attachmentId: String) {
+        val removed = _pendingAttachments.value.find { it.id == attachmentId }
+        _pendingAttachments.value = _pendingAttachments.value.filterNot { it.id == attachmentId }
+        removed?.localPath?.let { path ->
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    java.io.File(path).delete()
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    fun clearPendingAttachments() {
+        _pendingAttachments.value = emptyList()
+    }
+
+    fun dismissAttachmentWarning() {
+        _attachmentWarning.value = null
+    }
+
+    fun sendPrompt(prompt: String, attachments: List<ChatAttachment> = _pendingAttachments.value) {
+        val trimmed = prompt.trim()
+        if (trimmed.startsWith("/")) {
+            handleSlashCommand(trimmed, attachments)
+            return
+        }
+        if (trimmed.isBlank() && attachments.isEmpty()) return
+        _pendingAttachments.value = emptyList()
+        syncHarnessConfig()
+        harness.startTask(userPrompt = prompt, attachments = attachments)
+    }
+
+    private fun handleSlashCommand(rawPrompt: String, attachments: List<ChatAttachment> = emptyList()) {
         val commandToken = rawPrompt.substring(1).substringBefore(" ").trim()
         val commandArgs = if (rawPrompt.contains(" ")) rawPrompt.substringAfter(" ").trim() else ""
 
@@ -421,8 +488,13 @@ class AgentViewModel @JvmOverloads constructor(
                     fileName = activeFileName,
                     fileContent = activeFileContent
                 )
+                _pendingAttachments.value = emptyList()
                 syncHarnessConfig()
-                harness.startTask(userPrompt = expandedPrompt, command = "/${command.trigger}")
+                harness.startTask(
+                    userPrompt = expandedPrompt,
+                    command = "/${command.trigger}",
+                    attachments = attachments
+                )
             }
         }
     }

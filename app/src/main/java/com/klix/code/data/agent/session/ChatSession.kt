@@ -1,6 +1,8 @@
 package com.klix.code.data.agent.session
 
 import android.net.Uri
+import com.klix.code.data.agent.provider.AttachmentKind
+import com.klix.code.data.agent.provider.ChatAttachment
 import com.klix.code.data.agent.provider.ChatMessage
 import com.klix.code.data.agent.provider.MessageRole
 import com.klix.code.data.agent.tools.ToolCallRequest
@@ -40,7 +42,15 @@ data class ChatSession(
         get() = promptTokens + completionTokens
 
     val previewText: String
-        get() = messages.lastOrNull { it.content.isNotBlank() }?.content?.take(60) ?: "Empty conversation"
+        get() = messages.lastOrNull { it.content.isNotBlank() || it.attachments.isNotEmpty() }?.let { msg ->
+            if (msg.content.isNotBlank()) {
+                msg.content.take(60)
+            } else {
+                val count = msg.attachments.size
+                val firstName = msg.attachments.firstOrNull()?.displayName ?: "Attachment"
+                if (count == 1) "Attached: $firstName" else "$count attachments"
+            }
+        } ?: "Empty conversation"
 
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -135,6 +145,24 @@ data class ChatSession(
                 obj.put("toolResults", resArray)
             }
 
+            if (msg.attachments.isNotEmpty()) {
+                val attArray = JSONArray()
+                for (att in msg.attachments) {
+                    val attObj = JSONObject()
+                    attObj.put("id", att.id)
+                    attObj.put("kind", att.kind.name)
+                    attObj.put("displayName", att.displayName)
+                    attObj.put("mimeType", att.mimeType)
+                    attObj.put("sizeBytes", att.sizeBytes)
+                    if (att.localPath != null) attObj.put("localPath", att.localPath)
+                    if (att.uriString != null) attObj.put("uriString", att.uriString)
+                    if (att.durationMs != null) attObj.put("durationMs", att.durationMs)
+                    if (att.textPreview != null) attObj.put("textPreview", att.textPreview)
+                    attArray.put(attObj)
+                }
+                obj.put("attachments", attArray)
+            }
+
             return obj
         }
 
@@ -206,6 +234,32 @@ data class ChatSession(
                 }
             }
 
+            val attachments = mutableListOf<ChatAttachment>()
+            val attArray = obj.optJSONArray("attachments")
+            if (attArray != null) {
+                for (i in 0 until attArray.length()) {
+                    val attObj = attArray.optJSONObject(i) ?: continue
+                    val kind = try {
+                        AttachmentKind.valueOf(attObj.optString("kind", AttachmentKind.FILE.name))
+                    } catch (_: Exception) {
+                        AttachmentKind.FILE
+                    }
+                    attachments.add(
+                        ChatAttachment(
+                            id = attObj.optString("id", UUID.randomUUID().toString()),
+                            kind = kind,
+                            displayName = attObj.optString("displayName", "attachment"),
+                            mimeType = attObj.optString("mimeType", "application/octet-stream"),
+                            sizeBytes = attObj.optLong("sizeBytes", 0L),
+                            localPath = if (attObj.has("localPath") && !attObj.isNull("localPath")) attObj.optString("localPath") else null,
+                            uriString = if (attObj.has("uriString") && !attObj.isNull("uriString")) attObj.optString("uriString") else null,
+                            durationMs = if (attObj.has("durationMs") && !attObj.isNull("durationMs")) attObj.optLong("durationMs") else null,
+                            textPreview = if (attObj.has("textPreview") && !attObj.isNull("textPreview")) attObj.optString("textPreview") else null
+                        )
+                    )
+                }
+            }
+
             return ChatMessage(
                 id = id,
                 role = role,
@@ -214,7 +268,8 @@ data class ChatSession(
                 toolCalls = toolCalls,
                 toolResults = toolResults,
                 timestamp = timestamp,
-                command = command
+                command = command,
+                attachments = attachments
             )
         }
     }

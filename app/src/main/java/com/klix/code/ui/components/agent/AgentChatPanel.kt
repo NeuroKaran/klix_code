@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,34 +44,46 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AlternateEmail
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Difference
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -77,6 +91,9 @@ import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -100,6 +117,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -131,6 +149,9 @@ import com.klix.code.data.agent.model.DiscoveredModel
 import com.klix.code.data.agent.model.ModelDiscoveryRepository
 import com.klix.code.data.agent.model.ModelProvider
 import com.klix.code.data.agent.model.ProviderSettings
+import com.klix.code.data.agent.provider.AttachmentKind
+import com.klix.code.data.agent.provider.ChatAttachment
+import com.klix.code.data.agent.provider.ChatAttachmentHelper
 import com.klix.code.data.agent.provider.ChatMessage
 import com.klix.code.data.agent.provider.MessageRole
 import com.klix.code.data.agent.session.ChatSession
@@ -182,8 +203,10 @@ import com.klix.code.ui.theme.KlixPrimaryCtaText
 import com.klix.code.ui.theme.KlixTypography
 import com.klix.code.ui.components.KlixPrimaryPillButton
 import androidx.compose.material.icons.filled.Bolt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -199,6 +222,13 @@ fun AgentChatPanel(
     availableFiles: List<TaggedFileItem> = emptyList(),
     availableSlashCommands: List<SlashCommand> = emptyList(),
     availableModels: List<DiscoveredModel> = emptyList(),
+    pendingAttachments: List<ChatAttachment> = emptyList(),
+    isImportingAttachments: Boolean = false,
+    attachmentWarning: String? = null,
+    onPickPhotosAndVideos: () -> Unit = {},
+    onPickFiles: () -> Unit = {},
+    onRemoveAttachment: (String) -> Unit = {},
+    onDismissAttachmentWarning: () -> Unit = {},
     onSelectModel: (String) -> Unit = {},
     onOpenSlashCommandManager: () -> Unit = {},
     onCreateSession: () -> Unit = {},
@@ -227,6 +257,7 @@ fun AgentChatPanel(
     var sessionToDelete by remember { mutableStateOf<ChatSession?>(null) }
     var showClearChatDialog by remember { mutableStateOf(false) }
     var renameTitleInput by remember { mutableStateOf("") }
+    var previewAttachment by remember { mutableStateOf<ChatAttachment?>(null) }
 
     val modelsForActiveProvider = remember(availableModels, settings.activeProvider, settings.activeModel) {
         val matching = availableModels.filter { it.provider == settings.activeProvider }
@@ -584,7 +615,8 @@ fun AgentChatPanel(
                         ChatMessageItem(
                             message = msg,
                             activeModel = settings.activeModel,
-                            onReviewDiff = onReviewDiff
+                            onReviewDiff = onReviewDiff,
+                            onPreviewAttachment = { previewAttachment = it }
                         )
                     }
 
@@ -681,160 +713,6 @@ fun AgentChatPanel(
                         }
                     }
                 }
-            }
-
-            // Dismiss scrim when "+" composer action menu is open
-            if (showComposerMenu) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { showComposerMenu = false }
-                )
-            }
-
-            // Expandable "+" Composer Menu (opens Slash "/" & Tag "@" buttons)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 6.dp, bottom = 2.dp)
-            ) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showComposerMenu,
-                    enter = fadeIn(tween(140)) + scaleIn(
-                        initialScale = 0.92f,
-                        transformOrigin = TransformOrigin(0.12f, 1f),
-                        animationSpec = tween(160)
-                    ),
-                    exit = fadeOut(tween(110)) + scaleOut(
-                        targetScale = 0.92f,
-                        transformOrigin = TransformOrigin(0.12f, 1f),
-                        animationSpec = tween(120)
-                    )
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .padding(8.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = KlixSurfaceCardItem,
-                            border = BorderStroke(1.dp, KlixBorderHairline),
-                            shadowElevation = 4.dp,
-                            modifier = Modifier.widthIn(min = 216.dp, max = 260.dp)
-                        ) {
-                    Column(
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    ) {
-                        // Option 1: Slash Commands "/"
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    feedback.keyTick()
-                                    val currentText = promptInput.text
-                                    val sel = promptInput.selection.end
-                                    val before = currentText.take(sel)
-                                    val after = currentText.drop(sel)
-                                    val needSpace = before.isNotEmpty() && !before.endsWith(" ")
-                                    val insert = if (needSpace) " /" else "/"
-                                    val newText = before + insert + after
-                                    val newSel = sel + insert.length
-                                    promptInput = TextFieldValue(text = newText, selection = TextRange(newSel))
-                                    showComposerMenu = false
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isDark) Color(0xFF22293D) else Color(0xFFE2EDF7)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "/",
-                                    style = KlixTypography.codePill,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Slash commands",
-                                    style = KlixTypography.bodyPrimary,
-                                    color = KlixInkPrimary
-                                )
-                                Text(
-                                    text = "Run a / command or macro",
-                                    style = KlixTypography.caption,
-                                    color = KlixInkSecondary
-                                )
-                            }
-                        }
-
-                        HorizontalDivider(
-                            color = KlixBorderHairline.copy(alpha = 0.5f),
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
-                        )
-
-                        // Option 2: Tag / Mention Files "@"
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    feedback.keyTick()
-                                    val currentText = promptInput.text
-                                    val sel = promptInput.selection.end
-                                    val before = currentText.take(sel)
-                                    val after = currentText.drop(sel)
-                                    val needSpace = before.isNotEmpty() && !before.endsWith(" ")
-                                    val insert = if (needSpace) " @" else "@"
-                                    val newText = before + insert + after
-                                    val newSel = sel + insert.length
-                                    promptInput = TextFieldValue(text = newText, selection = TextRange(newSel))
-                                    showComposerMenu = false
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isDark) Color(0xFF22293D) else Color(0xFFE2EDF7)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AlternateEmail,
-                                    contentDescription = "Mention File",
-                                    tint = KlixInkSecondary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Tag files & folders",
-                                    style = KlixTypography.bodyPrimary,
-                                    color = KlixInkPrimary
-                                )
-                                Text(
-                                    text = "Mention @ workspace context",
-                                    style = KlixTypography.caption,
-                                    color = KlixInkSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-                    }
-            }
             }
         }
 
@@ -1105,6 +983,45 @@ fun AgentChatPanel(
             }
         }
 
+        if (!attachmentWarning.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(AccentError.copy(alpha = 0.12f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ErrorOutline,
+                    contentDescription = null,
+                    tint = AccentError,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = attachmentWarning,
+                    style = KlixTypography.caption,
+                    color = AccentError,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismissAttachmentWarning,
+                    modifier = Modifier.size(22.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Dismiss warning",
+                        tint = AccentError,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+
         // Bottom Floating Pill Composer Dock
         var isComposerExpanded by remember { mutableStateOf(false) }
         var composerWidthPx by remember { mutableIntStateOf(0) }
@@ -1124,7 +1041,7 @@ fun AgentChatPanel(
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
@@ -1133,8 +1050,23 @@ fun AgentChatPanel(
                     .background(KlixSurfaceCardItem)
                     .border(1.dp, KlixBorderHairline, RoundedCornerShape(28.dp))
                     .padding(horizontal = 8.dp, vertical = 9.dp)
-                    .onSizeChanged { composerWidthPx = it.width }
             ) {
+                if (pendingAttachments.isNotEmpty() || isImportingAttachments) {
+                    PendingAttachmentsStrip(
+                        attachments = pendingAttachments,
+                        isImporting = isImportingAttachments,
+                        onRemove = onRemoveAttachment,
+                        onPreview = { previewAttachment = it }
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 38.dp)
+                        .onSizeChanged { composerWidthPx = it.width }
+                ) {
                 BasicTextField(
                     value = promptInput,
                     onValueChange = {
@@ -1171,7 +1103,11 @@ fun AgentChatPanel(
                         ) {
                             if (promptInput.text.isEmpty()) {
                                 Text(
-                                    text = "Ask Klix or type / ...",
+                                    text = if (pendingAttachments.isNotEmpty()) {
+                                        "Add a message or send..."
+                                    } else {
+                                        "Ask Klix or type / ..."
+                                    },
                                     style = KlixTypography.bodyPrimary,
                                     color = KlixInkSecondary,
                                     maxLines = 1
@@ -1182,7 +1118,7 @@ fun AgentChatPanel(
                     }
                 )
 
-                // "+" Toggle Button (rotates 45° into "×" when Slash/Tag menu is visible)
+                // "+" Toggle Button (rotates 45° into "×" when Slash/Tag/Upload menu is visible)
                 val plusIconRotation by animateFloatAsState(
                     targetValue = if (showComposerMenu) 45f else 0f,
                     animationSpec = tween(durationMillis = 180),
@@ -1210,7 +1146,7 @@ fun AgentChatPanel(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = if (showComposerMenu) "Close options" else "Open command and file options",
+                        contentDescription = if (showComposerMenu) "Close options" else "Open upload, command and file options",
                         tint = if (showComposerMenu) KlixInkPrimary else KlixInkSecondary,
                         modifier = Modifier
                             .size(22.dp)
@@ -1238,13 +1174,19 @@ fun AgentChatPanel(
                         )
                     }
                 } else {
-                    val hasInput = promptInput.text.isNotBlank()
+                    val hasInput = promptInput.text.isNotBlank() || pendingAttachments.isNotEmpty()
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(if (isDark) Color(0xFFD5FB66) else Color(0xFF0C0D14))
+                            .background(
+                                if (hasInput) {
+                                    if (isDark) Color(0xFFD5FB66) else Color(0xFF0C0D14)
+                                } else {
+                                    if (isDark) Color(0xFF2C344E) else Color(0xFFDCE4EE)
+                                }
+                            )
                             .pressEffect(0.92f)
                             .clickable(enabled = hasInput) {
                                 if (hasInput) {
@@ -1258,10 +1200,142 @@ fun AgentChatPanel(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
                             contentDescription = "Send",
-                            tint = if (isDark) Color(0xFF0C0D14) else Color(0xFFFFFFFF),
+                            tint = if (hasInput) {
+                                if (isDark) Color(0xFF0C0D14) else Color(0xFFFFFFFF)
+                            } else {
+                                KlixInkSecondary.copy(alpha = 0.55f)
+                            },
                             modifier = Modifier.size(17.dp)
                         )
                     }
+                }
+                }
+            }
+        }
+    }
+
+    previewAttachment?.let { attachment ->
+        AttachmentPreviewDialog(
+            attachment = attachment,
+            onDismiss = { previewAttachment = null }
+        )
+    }
+
+    // "+" Composer Action Sheet (Photos, Files, Slash, Tag)
+    if (showComposerMenu) {
+        val composerSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showComposerMenu = false },
+            sheetState = composerSheetState,
+            containerColor = KlixSurfaceSheet,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 12.dp, bottom = 16.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(KlixInkSecondary.copy(alpha = 0.35f))
+                )
+            }
+        ) {
+            val tileBg = if (isDark) KlixSurfaceCardItem else KlixSurfaceBentoGroup
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ComposerActionTile(
+                    label = "Photos",
+                    tileBg = tileBg,
+                    onClick = {
+                        feedback.keyTick()
+                        showComposerMenu = false
+                        onPickPhotosAndVideos()
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PhotoLibrary,
+                        contentDescription = "Photos & Videos",
+                        tint = KlixInkPrimary,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+
+                ComposerActionTile(
+                    label = "Files",
+                    tileBg = tileBg,
+                    onClick = {
+                        feedback.keyTick()
+                        showComposerMenu = false
+                        onPickFiles()
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.UploadFile,
+                        contentDescription = "Upload Files",
+                        tint = KlixInkPrimary,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+
+                ComposerActionTile(
+                    label = "Slash",
+                    tileBg = tileBg,
+                    onClick = {
+                        feedback.keyTick()
+                        val currentText = promptInput.text
+                        val sel = promptInput.selection.end
+                        val before = currentText.take(sel)
+                        val after = currentText.drop(sel)
+                        val needSpace = before.isNotEmpty() && !before.endsWith(" ")
+                        val insert = if (needSpace) " /" else "/"
+                        val newText = before + insert + after
+                        val newSel = sel + insert.length
+                        promptInput = TextFieldValue(text = newText, selection = TextRange(newSel))
+                        showComposerMenu = false
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "/",
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        color = KlixInkPrimary
+                    )
+                }
+
+                ComposerActionTile(
+                    label = "Tag",
+                    tileBg = tileBg,
+                    onClick = {
+                        feedback.keyTick()
+                        val currentText = promptInput.text
+                        val sel = promptInput.selection.end
+                        val before = currentText.take(sel)
+                        val after = currentText.drop(sel)
+                        val needSpace = before.isNotEmpty() && !before.endsWith(" ")
+                        val insert = if (needSpace) " @" else "@"
+                        val newText = before + insert + after
+                        val newSel = sel + insert.length
+                        promptInput = TextFieldValue(text = newText, selection = TextRange(newSel))
+                        showComposerMenu = false
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AlternateEmail,
+                        contentDescription = "Tag files & folders",
+                        tint = KlixInkPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
         }
@@ -1713,7 +1787,8 @@ private fun EmptyAgentState(
 private fun ChatMessageItem(
     message: ChatMessage,
     activeModel: String,
-    onReviewDiff: (FileDiff) -> Unit
+    onReviewDiff: (FileDiff) -> Unit,
+    onPreviewAttachment: (ChatAttachment) -> Unit = {}
 ) {
     val isUser = message.role == MessageRole.USER
     val clipboardManager = LocalClipboardManager.current
@@ -1802,7 +1877,7 @@ private fun ChatMessageItem(
         }
 
         // Message Content Body
-        if (message.content.isNotBlank()) {
+        if (message.content.isNotBlank() || (isUser && message.attachments.isNotEmpty())) {
             if (isUser) {
                 // User Message Bubble
                 Column(horizontalAlignment = Alignment.End) {
@@ -1830,25 +1905,35 @@ private fun ChatMessageItem(
                         }
                     }
 
-                    val userBubbleShape = RoundedCornerShape(
-                        topStart = 18.dp,
-                        topEnd = 18.dp,
-                        bottomStart = 18.dp,
-                        bottomEnd = 4.dp
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(userBubbleShape)
-                            .background(CyanDimColor)
-                            .glassBorder(userBubbleShape, strokeWidth = 1.dp, highlightAlpha = 0.35f, midAlpha = 0.12f)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            text = buildMarkdownAnnotatedString(message.content, TextPrimary),
-                            fontSize = 14.sp,
-                            color = TextPrimary,
-                            lineHeight = 21.sp
+                    if (message.attachments.isNotEmpty()) {
+                        MessageAttachmentsGrid(
+                            attachments = message.attachments,
+                            onPreview = onPreviewAttachment,
+                            modifier = Modifier.padding(bottom = if (message.content.isNotBlank()) 6.dp else 0.dp)
                         )
+                    }
+
+                    if (message.content.isNotBlank()) {
+                        val userBubbleShape = RoundedCornerShape(
+                            topStart = 18.dp,
+                            topEnd = 18.dp,
+                            bottomStart = 18.dp,
+                            bottomEnd = 4.dp
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(userBubbleShape)
+                                .background(CyanDimColor)
+                                .glassBorder(userBubbleShape, strokeWidth = 1.dp, highlightAlpha = 0.35f, midAlpha = 0.12f)
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = buildMarkdownAnnotatedString(message.content, TextPrimary),
+                                fontSize = 14.sp,
+                                color = TextPrimary,
+                                lineHeight = 21.sp
+                            )
+                        }
                     }
                 }
             } else {
@@ -2504,3 +2589,587 @@ private fun SessionHistoryCard(
     }
 }
 
+
+@Composable
+private fun rememberAttachmentThumbnail(
+    attachment: ChatAttachment,
+    maxSizePx: Int = 384
+): ImageBitmap? {
+    val thumb by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = attachment.id,
+        key2 = attachment.localPath,
+        key3 = maxSizePx
+    ) {
+        value = withContext(Dispatchers.IO) {
+            val path = attachment.localPath ?: return@withContext null
+            when (attachment.kind) {
+                AttachmentKind.IMAGE -> ChatAttachmentHelper.decodeImageThumbnail(path, maxSizePx)?.asImageBitmap()
+                AttachmentKind.VIDEO -> ChatAttachmentHelper.decodeVideoThumbnail(path)?.asImageBitmap()
+                AttachmentKind.FILE -> null
+            }
+        }
+    }
+    return thumb
+}
+
+private fun attachmentIconFor(attachment: ChatAttachment): ImageVector {
+    return when (attachment.kind) {
+        AttachmentKind.IMAGE -> Icons.Default.Image
+        AttachmentKind.VIDEO -> Icons.Default.Videocam
+        AttachmentKind.FILE -> {
+            val ext = attachment.displayName.substringAfterLast('.', "").lowercase()
+            when {
+                attachment.mimeType.equals("application/pdf", ignoreCase = true) || ext == "pdf" ->
+                    Icons.Default.PictureAsPdf
+                ext in setOf("kt", "kts", "java", "py", "js", "ts", "tsx", "jsx", "json", "xml", "html", "css", "c", "cpp", "rs", "go", "sh", "sql") ->
+                    Icons.Default.Code
+                ext in setOf("txt", "md", "log", "csv") ->
+                    Icons.Default.Description
+                else -> Icons.AutoMirrored.Filled.InsertDriveFile
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingAttachmentsStrip(
+    attachments: List<ChatAttachment>,
+    isImporting: Boolean,
+    onRemove: (String) -> Unit,
+    onPreview: (ChatAttachment) -> Unit
+) {
+    val isDark = LocalIsDarkTheme.current
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items(attachments, key = { it.id }) { attachment ->
+            PendingAttachmentChip(
+                attachment = attachment,
+                isDark = isDark,
+                onRemove = { onRemove(attachment.id) },
+                onClick = { onPreview(attachment) }
+            )
+        }
+
+        if (isImporting) {
+            item(key = "importing_indicator") {
+                Row(
+                    modifier = Modifier
+                        .height(58.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isDark) Color(0xFF1B2030) else Color(0xFFE7EEF5))
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = CyanBrandColor
+                    )
+                    Text(
+                        text = "Loading...",
+                        style = KlixTypography.caption,
+                        color = KlixInkSecondary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingAttachmentChip(
+    attachment: ChatAttachment,
+    isDark: Boolean,
+    onRemove: () -> Unit,
+    onClick: () -> Unit
+) {
+    val thumb = rememberAttachmentThumbnail(attachment)
+
+    Box(
+        modifier = Modifier
+            .height(62.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        when (attachment.kind) {
+            AttachmentKind.IMAGE, AttachmentKind.VIDEO -> {
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isDark) Color(0xFF1B2030) else Color(0xFFE7EEF5)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (thumb != null) {
+                        Image(
+                            bitmap = thumb,
+                            contentDescription = attachment.displayName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = attachmentIconFor(attachment),
+                            contentDescription = attachment.displayName,
+                            tint = KlixInkSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    if (attachment.kind == AttachmentKind.VIDEO) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xB30C0D14)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "Video",
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        attachment.durationMs?.let { dur ->
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(4.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xB30C0D14))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = ChatAttachmentHelper.formatDuration(dur),
+                                    fontSize = 8.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            AttachmentKind.FILE -> {
+                Row(
+                    modifier = Modifier
+                        .height(62.dp)
+                        .widthIn(min = 128.dp, max = 190.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isDark) Color(0xFF1B2030) else Color(0xFFE7EEF5))
+                        .padding(start = 10.dp, end = 26.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(if (isDark) Color(0xFF23293D) else Color.White),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = attachmentIconFor(attachment),
+                            contentDescription = null,
+                            tint = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = attachment.displayName,
+                            style = KlixTypography.caption,
+                            fontWeight = FontWeight.SemiBold,
+                            color = KlixInkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = ChatAttachmentHelper.formatFileSize(attachment.sizeBytes),
+                            style = KlixTypography.caption,
+                            fontSize = 10.sp,
+                            color = KlixInkSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // Remove badge
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp)
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(Color(0xCC0C0D14))
+                .clickable(onClick = onRemove),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Remove ${attachment.displayName}",
+                tint = Color.White,
+                modifier = Modifier.size(11.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MessageAttachmentsGrid(
+    attachments: List<ChatAttachment>,
+    onPreview: (ChatAttachment) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = LocalIsDarkTheme.current
+    val mediaAttachments = attachments.filter { it.kind == AttachmentKind.IMAGE || it.kind == AttachmentKind.VIDEO }
+    val fileAttachments = attachments.filter { it.kind == AttachmentKind.FILE }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (mediaAttachments.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                mediaAttachments.forEach { att ->
+                    val thumb = rememberAttachmentThumbnail(att)
+                    val tileWidth = if (mediaAttachments.size == 1) 196.dp else 124.dp
+                    val tileHeight = if (mediaAttachments.size == 1) 148.dp else 112.dp
+                    Box(
+                        modifier = Modifier
+                            .width(tileWidth)
+                            .height(tileHeight)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isDark) Color(0xFF1B2030) else Color(0xFFE7EEF5))
+                            .clickable { onPreview(att) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (thumb != null) {
+                            Image(
+                                bitmap = thumb,
+                                contentDescription = att.displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = attachmentIconFor(att),
+                                    contentDescription = att.displayName,
+                                    tint = KlixInkSecondary,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Text(
+                                    text = att.displayName,
+                                    style = KlixTypography.caption,
+                                    color = KlixInkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (att.kind == AttachmentKind.VIDEO) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xB30C0D14)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = "Video",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            att.durationMs?.let { dur ->
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xB30C0D14))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = ChatAttachmentHelper.formatDuration(dur),
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (fileAttachments.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                fileAttachments.forEach { att ->
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 240.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isDark) Color(0xFF1B2030) else Color(0xFFE7EEF5))
+                            .clickable { onPreview(att) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(if (isDark) Color(0xFF23293D) else Color.White),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = attachmentIconFor(att),
+                                contentDescription = null,
+                                tint = CyanBrandColor,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                            Text(
+                                text = att.displayName,
+                                style = KlixTypography.caption,
+                                fontWeight = FontWeight.SemiBold,
+                                color = KlixInkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = ChatAttachmentHelper.formatFileSize(att.sizeBytes),
+                                fontSize = 10.sp,
+                                color = KlixInkSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentPreviewDialog(
+    attachment: ChatAttachment,
+    onDismiss: () -> Unit
+) {
+    val isDark = LocalIsDarkTheme.current
+    val previewBitmap = rememberAttachmentThumbnail(attachment, maxSizePx = 1440)
+    val textContent by produceState<String?>(initialValue = null, key1 = attachment.id) {
+        value = if (attachment.kind == AttachmentKind.FILE) {
+            withContext(Dispatchers.IO) {
+                ChatAttachmentHelper.readTextContent(attachment, maxChars = 16_000)
+            }
+        } else null
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = KlixSurfaceSheet,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(if (isDark) Color(0xFF1B2030) else Color(0xFFE7EEF5)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = attachmentIconFor(attachment),
+                                contentDescription = null,
+                                tint = CyanBrandColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = attachment.displayName,
+                                style = KlixTypography.cardTitle,
+                                color = KlixInkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val meta = buildString {
+                                append(attachment.mimeType)
+                                append(" • ")
+                                append(ChatAttachmentHelper.formatFileSize(attachment.sizeBytes))
+                                attachment.durationMs?.let {
+                                    append(" • ")
+                                    append(ChatAttachmentHelper.formatDuration(it))
+                                }
+                            }
+                            Text(
+                                text = meta,
+                                style = KlixTypography.caption,
+                                color = KlixInkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close preview",
+                            tint = KlixInkSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                when (attachment.kind) {
+                    AttachmentKind.IMAGE, AttachmentKind.VIDEO -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 180.dp, max = 380.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(if (isDark) Color(0xFF0C0D14) else Color(0xFFE7EEF5)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (previewBitmap != null) {
+                                Image(
+                                    bitmap = previewBitmap,
+                                    contentDescription = attachment.displayName,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                Text(
+                                    text = "Preview unavailable",
+                                    style = KlixTypography.bodySecondary,
+                                    color = KlixInkSecondary
+                                )
+                            }
+                        }
+                    }
+                    AttachmentKind.FILE -> {
+                        if (!textContent.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 360.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (isDark) Color(0xFF1B2030) else Color(0xFFE7EEF5))
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(12.dp)
+                            ) {
+                                Text(
+                                    text = textContent ?: "",
+                                    style = KlixTypography.codeEditor,
+                                    color = KlixInkPrimary
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (isDark) Color(0xFF1B2030) else Color(0xFFE7EEF5))
+                                    .padding(16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Binary or document file ready to send to Klix AI.",
+                                    style = KlixTypography.bodySecondary,
+                                    color = KlixInkSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerActionTile(
+    label: String,
+    tileBg: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .height(92.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(tileBg)
+            .pressEffect(0.95f)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier.size(26.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            icon()
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = label,
+            style = KlixTypography.bodySecondary.copy(
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = KlixInkPrimary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}

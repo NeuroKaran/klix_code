@@ -6,6 +6,7 @@ import com.klix.code.data.agent.model.ModelDiscoveryRepository
 import com.klix.code.data.agent.model.ModelProvider
 import com.klix.code.data.agent.model.ProviderSettings
 import com.klix.code.data.security.KeyManager
+import com.klix.code.data.agent.provider.ChatAttachment
 import com.klix.code.data.agent.provider.ChatMessage
 import com.klix.code.data.agent.provider.MessageRole
 import com.klix.code.data.agent.provider.ModelProviderAdapter
@@ -244,8 +245,12 @@ class AgentHarness(
         notifySessionUpdated()
     }
 
-    fun startTask(userPrompt: String, command: String? = null) {
-        if (userPrompt.isBlank()) return
+    fun startTask(
+        userPrompt: String,
+        command: String? = null,
+        attachments: List<ChatAttachment> = emptyList()
+    ) {
+        if (userPrompt.isBlank() && attachments.isEmpty()) return
         if (currentApiKey.isBlank()) {
             _status.value = HarnessStatus.ERROR
             _statusMessage.value = "No API key configured for ${currentSettings.activeProvider.displayName}. Please configure it in Agent Settings."
@@ -267,14 +272,19 @@ class AgentHarness(
         val userMessage = ChatMessage(
             role = MessageRole.USER,
             content = userPrompt,
-            command = command
+            command = command,
+            attachments = attachments
         )
         _messages.value = _messages.value + userMessage
         notifySessionUpdated()
 
         activeJob = scope.launch {
             _status.value = HarnessStatus.THINKING
-            _statusMessage.value = "Detecting tagged project items..."
+            _statusMessage.value = if (attachments.isNotEmpty()) {
+                "Analyzing attachments & project context..."
+            } else {
+                "Detecting tagged project items..."
+            }
             resolveTaggedResources(userPrompt)
             runOrchestrationLoop()
         }
@@ -483,7 +493,7 @@ class AgentHarness(
         _status.value = HarnessStatus.IDLE
         _statusMessage.value = null
 
-        startTask(lastUserMessage.content, lastUserMessage.command)
+        startTask(lastUserMessage.content, lastUserMessage.command, lastUserMessage.attachments)
         return true
     }
 

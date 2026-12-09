@@ -17,8 +17,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -194,6 +197,7 @@ import com.klix.code.ui.theme.OnAccentPrimaryColor
 import io.sentry.Sentry
 import com.klix.code.data.telemetry.KlixTelemetry
 import com.klix.code.data.agent.harness.HarnessStatus
+import com.klix.code.data.agent.provider.AttachmentKind
 import com.klix.code.ui.feedback.KlixFeedbackManager
 import com.klix.code.ui.feedback.rememberKlixFeedback
 
@@ -379,6 +383,25 @@ class MainActivity : ComponentActivity() {
                 val agentAvailableFiles by agentViewModel.availableWorkspaceFiles.collectAsState()
                 val agentSlashCommands by agentViewModel.slashCommands.collectAsState()
                 val isSlashCommandManagerOpen by agentViewModel.isSlashCommandManagerOpen.collectAsState()
+                val agentPendingAttachments by agentViewModel.pendingAttachments.collectAsState()
+                val isImportingAttachments by agentViewModel.isImportingAttachments.collectAsState()
+                val attachmentWarning by agentViewModel.attachmentWarning.collectAsState()
+
+                val mediaPickerLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+                ) { uris ->
+                    if (uris.isNotEmpty()) {
+                        agentViewModel.addAttachmentsFromUris(uris)
+                    }
+                }
+
+                val filePickerLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenMultipleDocuments()
+                ) { uris ->
+                    if (uris.isNotEmpty()) {
+                        agentViewModel.addAttachmentsFromUris(uris, fallbackKind = AttachmentKind.FILE)
+                    }
+                }
                 val showSandboxSetup by terminalViewModel.showSetupDialog.collectAsState()
 
                 val sandboxStatus by terminalViewModel.sandboxManager.status.collectAsState()
@@ -1558,6 +1581,23 @@ class MainActivity : ComponentActivity() {
                             availableFiles = agentAvailableFiles,
                             availableSlashCommands = agentSlashCommands,
                             availableModels = availableModels,
+                            pendingAttachments = agentPendingAttachments,
+                            isImportingAttachments = isImportingAttachments,
+                            attachmentWarning = attachmentWarning,
+                            onPickPhotosAndVideos = {
+                                mediaPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                )
+                            },
+                            onPickFiles = {
+                                filePickerLauncher.launch(arrayOf("*/*"))
+                            },
+                            onRemoveAttachment = { id ->
+                                agentViewModel.removePendingAttachment(id)
+                            },
+                            onDismissAttachmentWarning = {
+                                agentViewModel.dismissAttachmentWarning()
+                            },
                             onSelectModel = { modelId ->
                                 agentViewModel.updateSettings(agentSettings.copy(activeModel = modelId))
                             },
