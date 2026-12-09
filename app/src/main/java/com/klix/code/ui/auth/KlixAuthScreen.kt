@@ -81,7 +81,6 @@ import com.klix.code.data.auth.AuthCapabilities
 import com.klix.code.ui.components.KlixPrimaryPillButton
 import com.klix.code.ui.feedback.KlixFeedbackEvent
 import com.klix.code.ui.feedback.rememberKlixFeedback
-import com.klix.code.ui.onboarding.DriftingAmbientBackground
 import com.klix.code.ui.onboarding.OnboardingColors
 import com.klix.code.ui.onboarding.OnboardingFonts
 import com.klix.code.ui.theme.KlixBorderHairline
@@ -91,7 +90,9 @@ import com.klix.code.ui.theme.KlixSurfaceCardItem
 import com.klix.code.ui.theme.KlixSurfaceSheet
 import com.klix.code.ui.theme.KlixTypography
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -195,7 +196,7 @@ fun KlixAuthScreen(
                 val stageWidthPx = with(density) { maxWidth.toPx() }
                 val stageHeightPx = with(density) { maxHeight.toPx() }
 
-                val badgeSize = 64.dp
+                val badgeSize = 56.dp
                 val badgePx = with(density) { badgeSize.toPx() }
                 val stickerBg = if (isDark) Color(0xFF1F273B) else Color.White
                 val adaptiveInk = if (isDark) Color.White else OnboardingColors.ObsidianInk
@@ -217,9 +218,25 @@ fun KlixAuthScreen(
 
                 // Centered "klix code" wordmark inside the loop formed by the chain
                 val centerX = stageWidthPx * 0.5f
-                val centerY = stageHeightPx * 0.50f
+                val centerY = stageHeightPx * 0.47f
+                val chainTrack = remember(stageWidthPx, stageHeightPx, badgePx) {
+                    buildArcLengthChainTrack(
+                        centerX = centerX,
+                        centerY = centerY,
+                        stageWidthPx = stageWidthPx,
+                        stageHeightPx = stageHeightPx,
+                        badgePx = badgePx
+                    )
+                }
+
                 Box(
                     modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = 0,
+                                y = (centerY - stageHeightPx * 0.5f).roundToInt()
+                            )
+                        }
                         .align(Alignment.Center),
                     contentAlignment = Alignment.Center
                 ) {
@@ -242,7 +259,7 @@ fun KlixAuthScreen(
                                 .padding(horizontal = 10.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "POCKET STUDIO",
+                                text = "YOUR POCKET IDE",
                                 fontFamily = OnboardingFonts.JetBrainsMono,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.5.sp,
@@ -253,38 +270,32 @@ fun KlixAuthScreen(
                     }
                 }
 
-                // Chain step keeps all 10 items evenly spaced around 1 full circle (0.36 / 10 = 0.036)
-                val chainSpacing = 0.036f
-                val totalChainSpan = (logos.size - 1) * chainSpacing
-                val headProgress = chainPhase * (1f + totalChainSpan)
+                // Constant physical arc spacing guarantees zero collision during entry, orbit, and exit
+                val arcSpacing = chainTrack.circumference / logos.size.toFloat()
+                val totalChainArc = (logos.size - 1) * arcSpacing
+                val headDist = chainPhase * (chainTrack.totalLength + totalChainArc)
 
                 logos.forEachIndexed { index, item ->
-                    val u = headProgress - index * chainSpacing
-                    if (u in 0f..1f) {
-                        val pt = evaluateChainPosition(
-                            u = u,
-                            centerX = centerX,
-                            centerY = centerY,
-                            stageWidthPx = stageWidthPx,
-                            stageHeightPx = stageHeightPx,
-                            badgePx = badgePx
-                        )
+                    val dist = headDist - index * arcSpacing
+                    if (dist in 0f..chainTrack.totalLength) {
+                        val pose = chainTrack.evaluateAtDistance(dist)
+                        val fadeRange = badgePx * 0.8f
                         val edgeAlpha = when {
-                            u < 0.04f -> (u / 0.04f).coerceIn(0f, 1f)
-                            u > 0.96f -> ((1f - u) / 0.04f).coerceIn(0f, 1f)
+                            dist < fadeRange -> (dist / fadeRange).coerceIn(0f, 1f)
+                            dist > chainTrack.totalLength - fadeRange ->
+                                ((chainTrack.totalLength - dist) / fadeRange).coerceIn(0f, 1f)
                             else -> 1f
                         }
-                        val dynamicRotation = sin(u * 6f * PI.toFloat()) * 6f
 
                         AuthStickerBadge(
                             size = badgeSize,
-                            rotation = dynamicRotation,
+                            rotation = pose.rotationDegrees,
                             backgroundColor = stickerBg,
                             modifier = Modifier
                                 .offset {
                                     IntOffset(
-                                        x = (pt.x - badgePx / 2f).roundToInt(),
-                                        y = (pt.y - badgePx / 2f).roundToInt()
+                                        x = (pose.position.x - badgePx / 2f).roundToInt(),
+                                        y = (pose.position.y - badgePx / 2f).roundToInt()
                                     )
                                 }
                                 .graphicsLayer { alpha = edgeAlpha }
@@ -293,7 +304,7 @@ fun KlixAuthScreen(
                                 painter = painterResource(id = item.iconRes),
                                 contentDescription = item.label,
                                 tint = item.tint,
-                                modifier = Modifier.size(42.dp)
+                                modifier = Modifier.size(38.dp)
                             )
                         }
                     }
@@ -866,53 +877,152 @@ private data class ChainLogoItem(
     val tint: Color
 )
 
+private data class ChainPose(
+    val position: Offset,
+    val rotationDegrees: Float
+)
+
+private data class ArcSample(
+    val distance: Float,
+    val point: Offset,
+    val tangentDeg: Float
+)
+
+private class ArcLengthChainTrack(
+    private val centerX: Float,
+    private val centerY: Float,
+    private val radius: Float,
+    private val entrySamples: List<ArcSample>,
+    private val exitSamples: List<ArcSample>
+) {
+    val circumference: Float = (2.0 * PI * radius).toFloat()
+    private val entryLength: Float = entrySamples.last().distance
+    private val orbitLength: Float = circumference * 2f
+    private val exitLength: Float = exitSamples.last().distance
+    val totalLength: Float = entryLength + orbitLength + exitLength
+
+    fun evaluateAtDistance(dist: Float): ChainPose {
+        val d = dist.coerceIn(0f, totalLength)
+        return when {
+            d < entryLength -> sampleLut(entrySamples, d)
+            d <= entryLength + orbitLength -> {
+                val orbitDist = d - entryLength
+                val angleRad = (-PI / 2.0 + (orbitDist / radius)).toFloat()
+                val pos = Offset(
+                    x = centerX + radius * cos(angleRad),
+                    y = centerY + radius * sin(angleRad)
+                )
+                // Tangent angle clockwise along the circle: 0 deg at top, rotating smoothly around the loop
+                val tangentDeg = ((orbitDist / circumference) * 360f)
+                ChainPose(position = pos, rotationDegrees = tangentDeg)
+            }
+            else -> sampleLut(exitSamples, d - entryLength - orbitLength)
+        }
+    }
+
+    private fun sampleLut(samples: List<ArcSample>, targetDist: Float): ChainPose {
+        if (targetDist <= 0f) {
+            return ChainPose(samples.first().point, samples.first().tangentDeg)
+        }
+        val last = samples.last()
+        if (targetDist >= last.distance) {
+            return ChainPose(last.point, last.tangentDeg)
+        }
+        var lo = 0
+        var hi = samples.lastIndex
+        while (lo + 1 < hi) {
+            val mid = (lo + hi) ushr 1
+            if (samples[mid].distance <= targetDist) lo = mid else hi = mid
+        }
+        val a = samples[lo]
+        val b = samples[hi]
+        val span = (b.distance - a.distance).coerceAtLeast(1e-4f)
+        val frac = ((targetDist - a.distance) / span).coerceIn(0f, 1f)
+        val pos = Offset(
+            x = a.point.x + (b.point.x - a.point.x) * frac,
+            y = a.point.y + (b.point.y - a.point.y) * frac
+        )
+        val rot = a.tangentDeg + (b.tangentDeg - a.tangentDeg) * frac
+        return ChainPose(position = pos, rotationDegrees = rot)
+    }
+}
+
 /**
- * Evaluates a smooth C1 path for a chain element:
- * - [0.00..0.14]: Enter from left bezel along a gentle cubic arc tangent to circle top
- * - (0.14..0.86): Orbit clockwise 2 full revolutions around (centerX, centerY)
- * - [0.86..1.00]: Exit tangentially from circle top off the right bezel
+ * Builds an arc-length parameterized path so every logo moves at identical pixel speed:
+ * - Entry: smooth Bezier from left bezel to top of circle (constant linear velocity)
+ * - Orbit: 2 full clockwise circles around (centerX, centerY)
+ * - Exit: smooth Bezier from top of circle off the right bezel (constant linear velocity)
  */
-private fun evaluateChainPosition(
-    u: Float,
+private fun buildArcLengthChainTrack(
     centerX: Float,
     centerY: Float,
     stageWidthPx: Float,
     stageHeightPx: Float,
     badgePx: Float
-): Offset {
-    val radius = min(stageWidthPx * 0.33f, stageHeightPx * 0.36f)
+): ArcLengthChainTrack {
+    val radius = min(stageWidthPx * 0.32f, stageHeightPx * 0.34f)
         .coerceAtLeast(badgePx * 1.4f)
 
-    return when {
-        u < 0.14f -> {
-            val t = (u / 0.14f).coerceIn(0f, 1f)
-            cubicBezierPoint(
-                t = t,
-                p0 = Offset(-badgePx, centerY - radius * 0.45f),
-                p1 = Offset(centerX * 0.32f, centerY - radius * 0.85f),
-                p2 = Offset(centerX * 0.68f, centerY - radius),
-                p3 = Offset(centerX, centerY - radius)
-            )
+    val entrySamples = sampleCubicBezierArcLength(
+        p0 = Offset(-badgePx * 0.9f, centerY - radius * 0.38f),
+        p1 = Offset(centerX * 0.32f, centerY - radius * 0.85f),
+        p2 = Offset(centerX * 0.68f, centerY - radius),
+        p3 = Offset(centerX, centerY - radius)
+    )
+    val exitSamples = sampleCubicBezierArcLength(
+        p0 = Offset(centerX, centerY - radius),
+        p1 = Offset(centerX + (stageWidthPx - centerX) * 0.35f, centerY - radius),
+        p2 = Offset(centerX + (stageWidthPx - centerX) * 0.72f, centerY - radius * 0.80f),
+        p3 = Offset(stageWidthPx + badgePx * 0.9f, centerY - radius * 0.36f)
+    )
+    return ArcLengthChainTrack(
+        centerX = centerX,
+        centerY = centerY,
+        radius = radius,
+        entrySamples = entrySamples,
+        exitSamples = exitSamples
+    )
+}
+
+private fun sampleCubicBezierArcLength(
+    p0: Offset,
+    p1: Offset,
+    p2: Offset,
+    p3: Offset,
+    steps: Int = 64
+): List<ArcSample> {
+    val samples = ArrayList<ArcSample>(steps + 1)
+    var cumulative = 0f
+    var prevPt = p0
+    for (i in 0..steps) {
+        val t = i.toFloat() / steps.toFloat()
+        val pt = cubicBezierPoint(t, p0, p1, p2, p3)
+        if (i > 0) {
+            cumulative += hypot(pt.x - prevPt.x, pt.y - prevPt.y)
         }
-        u <= 0.86f -> {
-            val orbitProgress = ((u - 0.14f) / 0.72f).coerceIn(0f, 1f)
-            val angle = (-PI / 2.0 + 4.0 * PI * orbitProgress).toFloat()
-            Offset(
-                x = centerX + radius * cos(angle),
-                y = centerY + radius * sin(angle)
-            )
-        }
-        else -> {
-            val t = ((u - 0.86f) / 0.14f).coerceIn(0f, 1f)
-            cubicBezierPoint(
-                t = t,
-                p0 = Offset(centerX, centerY - radius),
-                p1 = Offset(centerX + (stageWidthPx - centerX) * 0.35f, centerY - radius),
-                p2 = Offset(centerX + (stageWidthPx - centerX) * 0.72f, centerY - radius * 0.75f),
-                p3 = Offset(stageWidthPx + badgePx, centerY - radius * 0.38f)
-            )
-        }
+        val tangent = cubicBezierTangent(t, p0, p1, p2, p3)
+        val angleDeg = (atan2(tangent.y.toDouble(), tangent.x.toDouble()) * 180.0 / PI).toFloat()
+        samples.add(ArcSample(distance = cumulative, point = pt, tangentDeg = angleDeg))
+        prevPt = pt
     }
+    return samples
+}
+
+private fun cubicBezierTangent(
+    t: Float,
+    p0: Offset,
+    p1: Offset,
+    p2: Offset,
+    p3: Offset
+): Offset {
+    val inv = 1f - t
+    val dx = 3f * inv * inv * (p1.x - p0.x) +
+        6f * inv * t * (p2.x - p1.x) +
+        3f * t * t * (p3.x - p2.x)
+    val dy = 3f * inv * inv * (p1.y - p0.y) +
+        6f * inv * t * (p2.y - p1.y) +
+        3f * t * t * (p3.y - p2.y)
+    return Offset(dx, dy)
 }
 
 private fun cubicBezierPoint(

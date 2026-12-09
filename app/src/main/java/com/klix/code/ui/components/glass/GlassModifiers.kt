@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -105,13 +108,27 @@ fun Modifier.pressEffect(targetScale: Float = 0.96f): Modifier {
 /**
  * Consumes unconsumed pointer events across the receiver's bounds after children
  * have processed them, preventing taps and drags from passing through
- * full-screen overlays to underlying screens.
+ * full-screen overlays to underlying screens without cancelling active child gestures
+ * during multi-touch or pointer movement.
  */
 fun Modifier.blockBackgroundTouches(): Modifier = this.pointerInput(Unit) {
     awaitPointerEventScope {
+        val backgroundPointerIds = mutableSetOf<PointerId>()
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Main)
-            event.changes.forEach { it.consume() }
+            event.changes.forEach { change ->
+                if (change.changedToDownIgnoreConsumed()) {
+                    if (!change.isConsumed) {
+                        backgroundPointerIds.add(change.id)
+                        change.consume()
+                    }
+                } else if (change.id in backgroundPointerIds) {
+                    change.consume()
+                }
+                if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                    backgroundPointerIds.remove(change.id)
+                }
+            }
         }
     }
 }
