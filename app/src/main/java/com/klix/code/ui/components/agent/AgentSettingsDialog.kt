@@ -176,7 +176,6 @@ fun AgentSettingsDialog(
     totalMonthRuns: Int = 0,
     authUser: KlixAuthUserSnapshot? = null,
     isSigningOut: Boolean = false,
-    onSignInFromGuest: (() -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     onSaveProfile: ((name: String, bio: String, preferredLanguage: String) -> Unit)? = null,
     onDismiss: () -> Unit
@@ -375,12 +374,6 @@ fun AgentSettingsDialog(
                             onNameChange = { if (it.length <= 24) profileNameInput = it },
                             onBioChange = { if (it.length <= 80) profileBioInput = it },
                             onLanguageSelect = { profileLanguageInput = it },
-                            onSignInFromGuest = onSignInFromGuest?.let { action ->
-                                {
-                                    onDismiss()
-                                    action()
-                                }
-                            },
                             onSignOut = onSignOut?.let { action ->
                                 {
                                     onDismiss()
@@ -543,13 +536,9 @@ private fun SettingsHubPanel(
                     authUser != null && effectiveLabel.isNotBlank() ->
                         "$effectiveLabel • ${authUser.primaryEmail ?: "$arenaPoints Arena pts"}"
                     hasProfileName -> "$profileName • $arenaPoints Arena pts"
-                    else -> "Guest • Sign in or set details"
+                    else -> "Set username & developer details"
                 },
-                badgeText = when {
-                    authUser != null -> "Signed In"
-                    hasProfileName -> "Local"
-                    else -> "Guest"
-                },
+                badgeText = if (authUser != null) "Signed In" else "Setup",
                 badgeIsPositive = authUser != null || hasProfileName,
                 badgePositiveBg = if (isDark) Color(0xFF1E2C4A) else Color(0xFFE0E7FF),
                 badgePositiveText = if (isDark) Color(0xFF93C5FD) else Color(0xFF1E40AF),
@@ -1954,7 +1943,6 @@ private fun ProfileSettingsPanel(
     onNameChange: (String) -> Unit,
     onBioChange: (String) -> Unit,
     onLanguageSelect: (String) -> Unit,
-    onSignInFromGuest: (() -> Unit)?,
     onSignOut: (() -> Unit)?,
     onBack: () -> Unit,
     onSaveAndBack: () -> Unit
@@ -1968,11 +1956,7 @@ private fun ProfileSettingsPanel(
     Column(modifier = Modifier.fillMaxSize()) {
         SubPanelHeader(
             title = "Profile",
-            badgeText = when {
-                authUser != null -> "Signed In"
-                nameInput.isNotBlank() -> "Local"
-                else -> "Guest"
-            },
+            badgeText = if (authUser != null) "Signed In" else "Saved",
             badgeIsPositive = authUser != null || nameInput.isNotBlank(),
             onBack = onBack
         )
@@ -2046,47 +2030,11 @@ private fun ProfileSettingsPanel(
                         }
                     }
                 } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "Guest Mode",
-                                style = KlixTypography.cardTitle,
-                                color = KlixInkPrimary
-                            )
-                            Text(
-                                text = "Sign in with Google or GitHub to connect your account",
-                                style = KlixTypography.bodySecondary,
-                                color = KlixInkSecondary
-                            )
-                        }
-                        if (onSignInFromGuest != null) {
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFD5FB66))
-                                    .clickable {
-                                        feedback.softTap()
-                                        onSignInFromGuest()
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Sign In",
-                                    style = KlixTypography.caption.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFF0C0D14)
-                                )
-                            }
-                        }
-                    }
+                    Text(
+                        text = "Not signed in",
+                        style = KlixTypography.bodySecondary,
+                        color = KlixInkSecondary
+                    )
                 }
             }
 

@@ -801,11 +801,6 @@ class MainActivity : ComponentActivity() {
                 val isInsideFile = openTabs.isNotEmpty()
                 val shouldHandleBack = (hasActiveOverlay || isInsideFile) && isOnboardingCompleted && !authUiState.shouldShowAuthGate
 
-                BackHandler(enabled = authUiState.isPromptingAuthFromGuest) {
-                    feedback.sheetClose()
-                    authViewModel.continueAsGuest()
-                }
-
                 BackHandler(enabled = shouldHandleBack) {
                     feedback.sheetClose()
                     when {
@@ -891,8 +886,8 @@ class MainActivity : ComponentActivity() {
 
                 val isDark = LocalIsDarkTheme.current
                 val rootDestination = when {
-                    authUiState.shouldShowAuthGate -> RootFlowDestination.AUTH
                     !isOnboardingCompleted -> RootFlowDestination.ONBOARDING
+                    authUiState.shouldShowAuthGate -> RootFlowDestination.AUTH
                     else -> RootFlowDestination.MAIN
                 }
                 AnimatedContent(
@@ -914,20 +909,6 @@ class MainActivity : ComponentActivity() {
                     label = "rootFlowTransition"
                 ) { destination ->
                     when (destination) {
-                        RootFlowDestination.AUTH -> {
-                            KlixAuthScreen(
-                                isDark = isDark,
-                                uiState = authUiState,
-                                onContinueWithGoogle = { authViewModel.signInWithGoogle() },
-                                onContinueWithGithub = { authViewModel.signInWithGithub() },
-                                onContinueAsGuest = { authViewModel.continueAsGuest() },
-                                onSubmitMissingFields = { first, last, username, legal ->
-                                    authViewModel.submitMissingFields(first, last, username, legal)
-                                },
-                                onBackToWelcome = { authViewModel.returnToWelcomeStep() },
-                                onDismissError = { authViewModel.dismissError() }
-                            )
-                        }
                         RootFlowDestination.ONBOARDING -> {
                             com.klix.code.ui.onboarding.KlixOnboardingScreen(
                                 isDark = isDark,
@@ -937,6 +918,19 @@ class MainActivity : ComponentActivity() {
                                     agentViewModel.syncHarnessConfig()
                                     terminalViewModel.sandboxManager.refreshInstalledTools()
                                 }
+                            )
+                        }
+                        RootFlowDestination.AUTH -> {
+                            KlixAuthScreen(
+                                isDark = isDark,
+                                uiState = authUiState,
+                                onContinueWithGoogle = { authViewModel.signInWithGoogle() },
+                                onContinueWithGithub = { authViewModel.signInWithGithub() },
+                                onSubmitMissingFields = { first, last, username, legal ->
+                                    authViewModel.submitMissingFields(first, last, username, legal)
+                                },
+                                onBackToWelcome = { authViewModel.returnToWelcomeStep() },
+                                onDismissError = { authViewModel.dismissError() }
                             )
                         }
                         RootFlowDestination.MAIN -> {
@@ -1910,7 +1904,6 @@ class MainActivity : ComponentActivity() {
                         totalMonthRuns = streakState.totalMonthRuns,
                         authUser = authUiState.user,
                         isSigningOut = authUiState.isSigningOut,
-                        onSignInFromGuest = { authViewModel.openSignInFromGuest() },
                         onSignOut = { authViewModel.signOut() },
                         onSaveProfile = { newName, newBio, newLang ->
                             userName = newName

@@ -27,18 +27,18 @@ data class KlixPalette(
 val LightKlixPalette = KlixPalette(
     bgRootGradient = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFF7AE8D1), // vibrant mint-cyan top
-            Color(0xFFA9F1E1),
-            Color(0xFFD5F7EE),
-            Color(0xFFEDF6FC),
-            Color(0xFFF8FBFF)
+            Color(0xFF74E4C8), // warm mint-aqua top
+            Color(0xFFA8F0D8),
+            Color(0xFFDAF5E5),
+            Color(0xFFF7F5EC),
+            Color(0xFFFDFBF5)
         )
     ),
-    surfaceSheet = Color(0xF5F4F8FB),
-    surfaceBentoGroup = Color(0xFFE6EEF6),
+    surfaceSheet = Color(0xF5F8F7F2),
+    surfaceBentoGroup = Color(0xFFEFECE3),
     surfaceCardItem = Color(0xFFFFFFFF),
     surfaceMacroTint = Brush.linearGradient(
-        listOf(Color(0xFFE2F9C8), Color(0xFFD4F5E9))
+        listOf(Color(0xFFE5F8C4), Color(0xFFD9F3E4))
     ),
     streakCardGradient = Brush.linearGradient(
         listOf(Color(0xFFFFB36B), Color(0xFFD4F87A), Color(0xFF7CE8C8))
@@ -47,9 +47,9 @@ val LightKlixPalette = KlixPalette(
     primaryCtaText = Color(0xFFFFFFFF),
     accentLime = Color(0xFFD5FB66),
     accentLimeText = Color(0xFF4D7C0F),
-    inkPrimary = Color(0xFF0F172A),
-    inkSecondary = Color(0xFF475569),
-    borderHairline = Color(0x99CBD5E1),
+    inkPrimary = Color(0xFF14171F),
+    inkSecondary = Color(0xFF525866),
+    borderHairline = Color(0x99D4CFC3),
     borderActiveLime = Color(0xFF84CC16),
     isDark = false
 )
@@ -57,15 +57,15 @@ val LightKlixPalette = KlixPalette(
 val DarkKlixPalette = KlixPalette(
     bgRootGradient = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFF104338), // deep emerald-teal top
-            Color(0xFF0E2B2D),
-            Color(0xFF0E1B2B),
-            Color(0xFF06080E)  // obsidian bottom
+            Color(0xFF134237), // warm deep emerald-teal top
+            Color(0xFF142B2A),
+            Color(0xFF151A26),
+            Color(0xFF09080C)  // warm obsidian bottom
         )
     ),
-    surfaceSheet = Color(0xF5121521),
-    surfaceBentoGroup = Color(0xFF1B2030),
-    surfaceCardItem = Color(0xFF23293D),
+    surfaceSheet = Color(0xF516161E),
+    surfaceBentoGroup = Color(0xFF21202B),
+    surfaceCardItem = Color(0xFF2A2936),
     surfaceMacroTint = Brush.linearGradient(
         listOf(Color(0xFF16302B), Color(0xFF1E2638))
     ),

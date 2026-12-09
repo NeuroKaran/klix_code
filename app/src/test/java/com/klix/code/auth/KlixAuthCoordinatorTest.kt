@@ -7,7 +7,6 @@ import com.clerk.api.user.User
 import com.klix.code.data.auth.AuthCapabilities
 import com.klix.code.data.auth.ClerkAuthGateway
 import com.klix.code.data.auth.OAuthOutcome
-import com.klix.code.ui.auth.GuestAuthStore
 import com.klix.code.ui.auth.KlixAuthCoordinator
 import com.klix.code.ui.auth.KlixAuthStep
 import kotlinx.coroutines.CoroutineScope
@@ -16,7 +15,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,14 +23,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KlixAuthCoordinatorTest {
-
-    private class FakeGuestStore(initial: Boolean = false) : GuestAuthStore {
-        var guest = initial
-        override fun isGuestBypassEnabled(): Boolean = guest
-        override fun setGuestBypassEnabled(enabled: Boolean) {
-            guest = enabled
-        }
-    }
 
     private class FakeAuthGateway(
         var capabilities: AuthCapabilities = AuthCapabilities(googleEnabled = true, githubEnabled = true)
@@ -95,10 +85,9 @@ class KlixAuthCoordinatorTest {
         val gateway = FakeAuthGateway(
             capabilities = AuthCapabilities(googleEnabled = true, githubEnabled = false)
         )
-        val guestStore = FakeGuestStore()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val coordinator = KlixAuthCoordinator(gateway, guestStore, scope)
+            val coordinator = KlixAuthCoordinator(gateway, scope)
             assertEquals(KlixAuthStep.Initializing, coordinator.uiState.value.step)
             assertTrue(coordinator.uiState.value.shouldShowAuthGate)
 
@@ -120,16 +109,14 @@ class KlixAuthCoordinatorTest {
     }
 
     @Test
-    fun googleOAuthSignInTransitionsToAuthenticatedAndClearsGuestMode() = runBlocking {
+    fun googleOAuthSignInTransitionsToAuthenticated() = runBlocking {
         val gateway = FakeAuthGateway()
-        val guestStore = FakeGuestStore(initial = true)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val coordinator = KlixAuthCoordinator(gateway, guestStore, scope)
+            val coordinator = KlixAuthCoordinator(gateway, scope)
             gateway.isInitialized.value = true
             delay(10)
 
-            coordinator.openSignInFromGuest()
             assertTrue(coordinator.uiState.value.shouldShowAuthGate)
 
             coordinator.signInWithGoogle()
@@ -137,7 +124,6 @@ class KlixAuthCoordinatorTest {
             delay(10)
 
             assertEquals(OAuthProvider.GOOGLE, gateway.lastRequestedProvider)
-            assertFalse(guestStore.guest)
             assertFalse(coordinator.uiState.value.shouldShowAuthGate)
             assertTrue(coordinator.uiState.value.step is KlixAuthStep.Authenticated)
             assertEquals("Ada Lovelace", coordinator.uiState.value.user?.displayName)
@@ -150,10 +136,9 @@ class KlixAuthCoordinatorTest {
     fun missingSignUpFieldsAdvancesStepAndCompletes() = runBlocking {
         val gateway = FakeAuthGateway()
         gateway.nextOAuthOutcome = OAuthOutcome.MissingSignUpRequirements(listOf("username"))
-        val guestStore = FakeGuestStore()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val coordinator = KlixAuthCoordinator(gateway, guestStore, scope)
+            val coordinator = KlixAuthCoordinator(gateway, scope)
             gateway.isInitialized.value = true
             delay(10)
 
@@ -175,22 +160,16 @@ class KlixAuthCoordinatorTest {
     }
 
     @Test
-    fun guestModeAndSignOutResetGateCleanly() = runBlocking {
+    fun signOutReturnsUserToAuthGate() = runBlocking {
         val gateway = FakeAuthGateway()
-        val guestStore = FakeGuestStore()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val coordinator = KlixAuthCoordinator(gateway, guestStore, scope)
+            val coordinator = KlixAuthCoordinator(gateway, scope)
             gateway.isInitialized.value = true
-            delay(10)
-
-            coordinator.continueAsGuest()
-            assertTrue(guestStore.guest)
-            assertFalse(coordinator.uiState.value.shouldShowAuthGate)
-
             gateway.userFlow.value = testUser()
             delay(10)
-            assertFalse(guestStore.guest)
+
+            assertFalse(coordinator.uiState.value.shouldShowAuthGate)
 
             coordinator.signOut()
             delay(10)
@@ -201,4 +180,3 @@ class KlixAuthCoordinatorTest {
         }
     }
 }
-
