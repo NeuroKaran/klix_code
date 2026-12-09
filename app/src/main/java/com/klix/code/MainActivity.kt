@@ -210,8 +210,16 @@ import io.sentry.Sentry
 import com.klix.code.data.telemetry.KlixTelemetry
 import com.klix.code.data.agent.harness.HarnessStatus
 import com.klix.code.data.agent.provider.AttachmentKind
+import com.klix.code.ui.auth.KlixAuthScreen
+import com.klix.code.ui.auth.KlixAuthViewModel
 import com.klix.code.ui.feedback.KlixFeedbackManager
 import com.klix.code.ui.feedback.rememberKlixFeedback
+
+private enum class RootFlowDestination {
+    AUTH,
+    ONBOARDING,
+    MAIN
+}
 
 class MainActivity : ComponentActivity() {
 
@@ -227,6 +235,7 @@ class MainActivity : ComponentActivity() {
     private val updateViewModel: UpdateViewModel by viewModels()
     private val challengeViewModel: ChallengeViewModel by viewModels()
     private val arenaViewModel: ArenaViewModel by viewModels()
+    private val authViewModel: KlixAuthViewModel by viewModels()
 
     private var pendingWidgetAction by mutableStateOf<String?>(null)
     private var pendingProjectToOpen by mutableStateOf<Pair<Uri, String>?>(null)
@@ -234,6 +243,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        authViewModel.handleDeepLink(intent.data)
         parseWidgetIntent(intent)
     }
 
@@ -297,6 +307,7 @@ class MainActivity : ComponentActivity() {
             KlixNotificationScheduler.reschedule(applicationContext)
         }
         parseWidgetIntent(intent)
+        authViewModel.handleDeepLink(intent?.data)
         KlixTelemetry.recordBreadcrumb(
             category = "ui.lifecycle",
             message = "MainActivity created",
@@ -443,6 +454,16 @@ class MainActivity : ComponentActivity() {
                 var userBio by remember { mutableStateOf(prefs.getString("user_bio", "") ?: "") }
                 var preferredLanguage by remember { mutableStateOf(prefs.getString("preferred_language", "Python") ?: "Python") }
                 val arenaUiState by arenaViewModel.uiState.collectAsState()
+                val authUiState by authViewModel.uiState.collectAsState()
+
+                LaunchedEffect(authUiState.user?.userId) {
+                    val clerkUser = authUiState.user ?: return@LaunchedEffect
+                    if (userName.isBlank()) {
+                        userName = clerkUser.displayName
+                        prefs.edit().putString("user_name", clerkUser.displayName).apply()
+                        arenaViewModel.syncUserNameFromPrefs(clerkUser.displayName)
+                    }
+                }
 
                 val streakState by StreakManager.streakState.collectAsState()
                 val notifRuntimeState by KlixNotificationPreferences.runtimeState.collectAsState()
@@ -466,6 +487,7 @@ class MainActivity : ComponentActivity() {
                 val maybePromptNotificationPriming: () -> Unit = {
                     if (
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !authUiState.shouldShowAuthGate &&
                         isOnboardingCompleted &&
                         !notifRuntimeState.primingShown &&
                         !KlixNotificationManager.hasSystemPermission(applicationContext)
@@ -629,12 +651,13 @@ class MainActivity : ComponentActivity() {
 
                 // Prompt user once on app entry with a single low-friction action to auto-claim today's streak
                 LaunchedEffect(
+                    authUiState.shouldShowAuthGate,
                     isOnboardingCompleted,
                     pendingWidgetAction,
                     showSandboxWarningDialog,
                     isUpdateDialogVisible
                 ) {
-                    if (!isOnboardingCompleted || hasAutoPromptedStreakThisSession) return@LaunchedEffect
+                    if (authUiState.shouldShowAuthGate || !isOnboardingCompleted || hasAutoPromptedStreakThisSession) return@LaunchedEffect
                     if (pendingWidgetAction != null || showSandboxWarningDialog || isUpdateDialogVisible) return@LaunchedEffect
                     if (openTabs.isNotEmpty() || isTerminalOpen || isAgentPanelOpen || isArenaOpen || isDailyChallengesOpen || showRecentProjectsDialog) {
                         return@LaunchedEffect
@@ -650,7 +673,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     delay(380L)
-                    if (!isOnboardingCompleted || hasAutoPromptedStreakThisSession) return@LaunchedEffect
+                    if (authUiState.shouldShowAuthGate || !isOnboardingCompleted || hasAutoPromptedStreakThisSession) return@LaunchedEffect
                     if (pendingWidgetAction != null || showSandboxWarningDialog || isUpdateDialogVisible) return@LaunchedEffect
                     if (openTabs.isNotEmpty() || isTerminalOpen || isAgentPanelOpen || isArenaOpen || isDailyChallengesOpen || showRecentProjectsDialog) {
                         return@LaunchedEffect
@@ -710,8 +733,8 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // Onboarding: Prompt sandbox setup warning card on launch if not configured
-                LaunchedEffect(isSandboxInstalled, isOnboardingCompleted) {
-                    if (!isOnboardingCompleted) return@LaunchedEffect
+                LaunchedEffect(isSandboxInstalled, isOnboardingCompleted, authUiState.shouldShowAuthGate) {
+                    if (authUiState.shouldShowAuthGate || !isOnboardingCompleted) return@LaunchedEffect
                     val hasShownSandboxOnboarding = prefs.getBoolean("has_shown_sandbox_onboarding", false)
                     if (!hasShownSandboxOnboarding && !isSandboxInstalled) {
                         prefs.edit().putBoolean("has_shown_sandbox_onboarding", true).apply()
@@ -776,7 +799,12 @@ class MainActivity : ComponentActivity() {
                     drawerState.isOpen
 
                 val isInsideFile = openTabs.isNotEmpty()
-                val shouldHandleBack = (hasActiveOverlay || isInsideFile) && isOnboardingCompleted
+                val shouldHandleBack = (hasActiveOverlay || isInsideFile) && isOnboardingCompleted && !authUiState.shouldShowAuthGate
+
+                BackHandler(enabled = authUiState.isPromptingAuthFromGuest) {
+                    feedback.sheetClose()
+                    authViewModel.continueAsGuest()
+                }
 
                 BackHandler(enabled = shouldHandleBack) {
                     feedback.sheetClose()
@@ -862,8 +890,13 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val isDark = LocalIsDarkTheme.current
+                val rootDestination = when {
+                    authUiState.shouldShowAuthGate -> RootFlowDestination.AUTH
+                    !isOnboardingCompleted -> RootFlowDestination.ONBOARDING
+                    else -> RootFlowDestination.MAIN
+                }
                 AnimatedContent(
-                    targetState = isOnboardingCompleted,
+                    targetState = rootDestination,
                     transitionSpec = {
                         fadeIn(
                             animationSpec = tween(
@@ -878,20 +911,36 @@ class MainActivity : ComponentActivity() {
                             )
                         )
                     },
-                    label = "onboardingRootTransition"
-                ) { completed ->
-                    if (!completed) {
-                        com.klix.code.ui.onboarding.KlixOnboardingScreen(
-                            isDark = isDark,
-                            sandboxManager = terminalViewModel.sandboxManager,
-                            onComplete = {
-                                isOnboardingCompleted = true
-                                agentViewModel.syncHarnessConfig()
-                                terminalViewModel.sandboxManager.refreshInstalledTools()
-                            }
-                        )
-                    } else {
-                        Box(modifier = Modifier.fillMaxSize()) {
+                    label = "rootFlowTransition"
+                ) { destination ->
+                    when (destination) {
+                        RootFlowDestination.AUTH -> {
+                            KlixAuthScreen(
+                                isDark = isDark,
+                                uiState = authUiState,
+                                onContinueWithGoogle = { authViewModel.signInWithGoogle() },
+                                onContinueWithGithub = { authViewModel.signInWithGithub() },
+                                onContinueAsGuest = { authViewModel.continueAsGuest() },
+                                onSubmitMissingFields = { first, last, username, legal ->
+                                    authViewModel.submitMissingFields(first, last, username, legal)
+                                },
+                                onBackToWelcome = { authViewModel.returnToWelcomeStep() },
+                                onDismissError = { authViewModel.dismissError() }
+                            )
+                        }
+                        RootFlowDestination.ONBOARDING -> {
+                            com.klix.code.ui.onboarding.KlixOnboardingScreen(
+                                isDark = isDark,
+                                sandboxManager = terminalViewModel.sandboxManager,
+                                onComplete = {
+                                    isOnboardingCompleted = true
+                                    agentViewModel.syncHarnessConfig()
+                                    terminalViewModel.sandboxManager.refreshInstalledTools()
+                                }
+                            )
+                        }
+                        RootFlowDestination.MAIN -> {
+                            Box(modifier = Modifier.fillMaxSize()) {
                     ModalNavigationDrawer(
                     drawerState = drawerState,
                     gesturesEnabled = (openTabs.isEmpty() && !hasActiveOverlay && !isUpdateDialogVisible) || drawerState.isOpen,
@@ -1859,6 +1908,10 @@ class MainActivity : ComponentActivity() {
                         arenaUiState = arenaUiState,
                         streakCount = streakState.streakCount,
                         totalMonthRuns = streakState.totalMonthRuns,
+                        authUser = authUiState.user,
+                        isSigningOut = authUiState.isSigningOut,
+                        onSignInFromGuest = { authViewModel.openSignInFromGuest() },
+                        onSignOut = { authViewModel.signOut() },
                         onSaveProfile = { newName, newBio, newLang ->
                             userName = newName
                             userBio = newBio
@@ -2215,7 +2268,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+                    }
+                }
+            }
+        }
     }
-}
-}
-}

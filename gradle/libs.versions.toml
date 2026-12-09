@@ -1,6 +1,6 @@
 [versions]
-agp = "8.8.2"
-kotlin = "2.1.10"
+agp = "8.9.1"
+kotlin = "2.3.0"
 coreKtx = "1.15.0"
 lifecycleRuntimeKtx = "2.8.7"
 activityCompose = "1.10.0"
@@ -21,6 +21,7 @@ androidxTestRunner = "1.7.0"
 androidxTestRules = "1.7.0"
 androidxTestCore = "1.7.0"
 espressoCore = "3.7.0"
+clerk = "1.3.0"
 
 [libraries]
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
@@ -55,6 +56,7 @@ sora-editor = { group = "io.github.Rosemoe.sora-editor", name = "editor", versio
 sora-language-textmate = { group = "io.github.Rosemoe.sora-editor", name = "language-textmate", version.ref = "soraEditor" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 mockito-core = { group = "org.mockito", name = "mockito-core", version.ref = "mockito" }
+clerk-android-api = { module = "com.clerk:clerk-android-api", version.ref = "clerk" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

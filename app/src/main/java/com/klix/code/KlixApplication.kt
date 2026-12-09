@@ -7,6 +7,7 @@ import io.sentry.android.core.SentryAndroid
 class KlixApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        com.clerk.api.Clerk.initialize(this, publishableKey = getString(com.klix.code.R.string.clerk_publishable_key))
         instance = this
 
         // Initialize Sentry with performance & lag/jitter frame metrics and ANR detection

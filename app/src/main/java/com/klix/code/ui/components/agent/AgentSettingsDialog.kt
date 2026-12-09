@@ -105,6 +105,7 @@ import com.klix.code.data.agent.model.ModelDiscoveryRepository
 import com.klix.code.data.agent.model.ModelProvider
 import com.klix.code.data.agent.model.ProviderSettings
 import com.klix.code.data.arena.SchulteTableEngine
+import com.klix.code.data.auth.KlixAuthUserSnapshot
 import com.klix.code.data.sandbox.SandboxManager
 import com.klix.code.data.sandbox.SandboxStatus
 import com.klix.code.notifications.KlixNotificationManager
@@ -173,6 +174,10 @@ fun AgentSettingsDialog(
     arenaUiState: ArenaUiState? = null,
     streakCount: Int = 0,
     totalMonthRuns: Int = 0,
+    authUser: KlixAuthUserSnapshot? = null,
+    isSigningOut: Boolean = false,
+    onSignInFromGuest: (() -> Unit)? = null,
+    onSignOut: (() -> Unit)? = null,
     onSaveProfile: ((name: String, bio: String, preferredLanguage: String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -299,6 +304,7 @@ fun AgentSettingsDialog(
 
                         SettingsHubPanel(
                             profileName = profileNameInput,
+                            authUser = authUser,
                             arenaPoints = arenaUiState?.rankings?.stats?.totalArenaPoints ?: 0,
                             selectedProvider = selectedProvider,
                             selectedModel = selectedModel,
@@ -361,12 +367,26 @@ fun AgentSettingsDialog(
                             nameInput = profileNameInput,
                             bioInput = profileBioInput,
                             preferredLanguage = profileLanguageInput,
+                            authUser = authUser,
+                            isSigningOut = isSigningOut,
                             arenaUiState = arenaUiState,
                             streakCount = streakCount,
                             totalMonthRuns = totalMonthRuns,
                             onNameChange = { if (it.length <= 24) profileNameInput = it },
                             onBioChange = { if (it.length <= 80) profileBioInput = it },
                             onLanguageSelect = { profileLanguageInput = it },
+                            onSignInFromGuest = onSignInFromGuest?.let { action ->
+                                {
+                                    onDismiss()
+                                    action()
+                                }
+                            },
+                            onSignOut = onSignOut?.let { action ->
+                                {
+                                    onDismiss()
+                                    action()
+                                }
+                            },
                             onBack = {
                                 feedback.sheetClose()
                                 destination = SettingsDestination.HUB
@@ -481,6 +501,7 @@ fun AgentSettingsDialog(
 @Composable
 private fun SettingsHubPanel(
     profileName: String,
+    authUser: KlixAuthUserSnapshot?,
     arenaPoints: Int,
     selectedProvider: ModelProvider,
     selectedModel: String,
@@ -515,15 +536,21 @@ private fun SettingsHubPanel(
         ) {
             // Tile 1: Profile
             val hasProfileName = profileName.isNotBlank()
+            val effectiveLabel = profileName.ifBlank { authUser?.displayName.orEmpty() }
             SettingsBentoTile(
                 title = "Profile",
-                subtitle = if (hasProfileName) {
-                    "$profileName • $arenaPoints Arena pts"
-                } else {
-                    "Set username & developer details"
+                subtitle = when {
+                    authUser != null && effectiveLabel.isNotBlank() ->
+                        "$effectiveLabel • ${authUser.primaryEmail ?: "$arenaPoints Arena pts"}"
+                    hasProfileName -> "$profileName • $arenaPoints Arena pts"
+                    else -> "Guest • Sign in or set details"
                 },
-                badgeText = if (hasProfileName) "Active" else "Setup",
-                badgeIsPositive = hasProfileName,
+                badgeText = when {
+                    authUser != null -> "Signed In"
+                    hasProfileName -> "Local"
+                    else -> "Guest"
+                },
+                badgeIsPositive = authUser != null || hasProfileName,
                 badgePositiveBg = if (isDark) Color(0xFF1E2C4A) else Color(0xFFE0E7FF),
                 badgePositiveText = if (isDark) Color(0xFF93C5FD) else Color(0xFF1E40AF),
                 iconContainerColor = if (isDark) Color(0xFF1E2C4A) else Color(0xFFE0E7FF),
@@ -1919,12 +1946,16 @@ private fun ProfileSettingsPanel(
     nameInput: String,
     bioInput: String,
     preferredLanguage: String,
+    authUser: KlixAuthUserSnapshot?,
+    isSigningOut: Boolean,
     arenaUiState: ArenaUiState?,
     streakCount: Int,
     totalMonthRuns: Int,
     onNameChange: (String) -> Unit,
     onBioChange: (String) -> Unit,
     onLanguageSelect: (String) -> Unit,
+    onSignInFromGuest: (() -> Unit)?,
+    onSignOut: (() -> Unit)?,
     onBack: () -> Unit,
     onSaveAndBack: () -> Unit
 ) {
@@ -1937,8 +1968,12 @@ private fun ProfileSettingsPanel(
     Column(modifier = Modifier.fillMaxSize()) {
         SubPanelHeader(
             title = "Profile",
-            badgeText = if (nameInput.isNotBlank()) "Saved" else "Guest",
-            badgeIsPositive = nameInput.isNotBlank(),
+            badgeText = when {
+                authUser != null -> "Signed In"
+                nameInput.isNotBlank() -> "Local"
+                else -> "Guest"
+            },
+            badgeIsPositive = authUser != null || nameInput.isNotBlank(),
             onBack = onBack
         )
 
@@ -1949,6 +1984,112 @@ private fun ProfileSettingsPanel(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Clerk Account Bento Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(KlixSurfaceCardItem)
+                    .border(1.dp, KlixBorderHairline, RoundedCornerShape(22.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SectionLabel(text = "Klix Account")
+
+                if (authUser != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = authUser.displayName,
+                                style = KlixTypography.cardTitle,
+                                color = KlixInkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = listOfNotNull(
+                                    authUser.primaryEmail,
+                                    authUser.connectedProviderLabel?.let { "via $it" }
+                                ).joinToString(" • ").ifBlank { "Authenticated with Clerk" },
+                                style = KlixTypography.bodySecondary,
+                                color = KlixInkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (onSignOut != null) {
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (isDark) Color(0xFF3A1C24) else Color(0xFFFEE2E2))
+                                    .clickable(enabled = !isSigningOut) {
+                                        feedback.softTap()
+                                        onSignOut()
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (isSigningOut) "Signing Out..." else "Sign Out",
+                                    style = KlixTypography.caption.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isDark) Color(0xFFFCA5A5) else Color(0xFF991B1B)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Guest Mode",
+                                style = KlixTypography.cardTitle,
+                                color = KlixInkPrimary
+                            )
+                            Text(
+                                text = "Sign in with Google or GitHub to connect your account",
+                                style = KlixTypography.bodySecondary,
+                                color = KlixInkSecondary
+                            )
+                        }
+                        if (onSignInFromGuest != null) {
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFD5FB66))
+                                    .clickable {
+                                        feedback.softTap()
+                                        onSignInFromGuest()
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Sign In",
+                                    style = KlixTypography.caption.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFF0C0D14)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Identity Editor Bento Card
             Column(
                 modifier = Modifier
