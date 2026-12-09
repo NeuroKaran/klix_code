@@ -390,17 +390,23 @@ fun HomeDashboard(
                     }
 
                     // Right: Streak Flame Badge Pill (Borderless)
+                    val streakPillBg = when {
+                        !isStreakClaimedToday && isDark -> Color(0xFF2D2218)
+                        !isStreakClaimedToday && !isDark -> Color(0xFFFFF3E0)
+                        isDark -> Color(0xFF1E2638)
+                        else -> Color(0xFFFFFFFF)
+                    }
                     Box(
                         modifier = Modifier
                             .height(44.dp)
                             .shadow(
-                                elevation = 4.dp,
+                                elevation = if (isStreakClaimedToday) 4.dp else 6.dp,
                                 shape = RoundedCornerShape(22.dp),
-                                ambientColor = Color(0x180F172A),
-                                spotColor = Color(0x140F172A)
+                                ambientColor = if (!isStreakClaimedToday) Color(0x3DFFFF98) else Color(0x180F172A),
+                                spotColor = if (!isStreakClaimedToday) Color(0x2EFF9800) else Color(0x140F172A)
                             )
                             .clip(RoundedCornerShape(22.dp))
-                            .background(if (isDark) Color(0xFF1E2638) else Color(0xFFFFFFFF))
+                            .background(streakPillBg)
                             .clickable {
                                 feedback.softTap()
                                 onOpenStreak()
@@ -423,8 +429,16 @@ fun HomeDashboard(
                                 text = "$displayStreakCount",
                                 style = KlixTypography.cardTitle,
                                 fontWeight = FontWeight.Bold,
-                                color = KlixInkPrimary
+                                color = if (isStreakClaimedToday) KlixInkPrimary else Color(0xFFFF9800)
                             )
+                            if (!isStreakClaimedToday) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFF9800))
+                                )
+                            }
                         }
                     }
                 }

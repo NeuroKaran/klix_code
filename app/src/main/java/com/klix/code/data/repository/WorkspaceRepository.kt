@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import com.klix.code.data.model.FileNode
 import com.klix.code.data.model.ProjectItem
-import com.klix.code.data.stats.StreakManager
 import com.klix.code.widget.KlixWidgets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -63,7 +62,6 @@ class WorkspaceRepositoryImpl @JvmOverloads constructor(
             projects.removeAt(existingIndex)
         }
         projects.add(0, ProjectItem(uri = uri, name = name, lastOpened = System.currentTimeMillis()))
-        try { StreakManager.recordActivity(context) } catch (_: Exception) {}
         saveRecentProjects(projects)
     }
 
@@ -207,7 +205,6 @@ class WorkspaceRepositoryImpl @JvmOverloads constructor(
         val file = uriToFile(fileUri) ?: throw IllegalStateException("Invalid file URI: $fileUri")
         file.parentFile?.mkdirs()
         file.writeText(content, Charsets.UTF_8)
-        try { StreakManager.recordActivity(context) } catch (_: Exception) {}
     }
 
     private fun isSubPath(child: File, parent: File): Boolean {

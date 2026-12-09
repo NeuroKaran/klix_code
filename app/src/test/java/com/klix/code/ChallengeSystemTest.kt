@@ -1,6 +1,8 @@
 package com.klix.code
 
 import android.app.Application
+import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import com.klix.code.data.agent.execution.CommandResult
 import com.klix.code.data.agent.execution.ExecutionProvider
@@ -11,7 +13,11 @@ import com.klix.code.data.challenges.ChallengeProgress
 import com.klix.code.data.challenges.ChallengeRepositoryImpl
 import com.klix.code.data.challenges.ChallengeSubmissionRecord
 import com.klix.code.data.challenges.ChallengeTestResult
+import com.klix.code.data.stats.StreakManager
 import com.klix.code.ui.viewmodel.ChallengeViewModel
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -525,5 +531,87 @@ class ChallengeSystemTest {
         )
         assertEquals(3, results.size)
         assertTrue(results.all { !it.passed && it.actual == "SyntaxError: invalid syntax" })
+    }
+
+    @Test
+    fun testChallengeStreakClaimsOnSolvedChallengeNotOnMissingRuntimeOrUntouchedStarter() = runBlocking {
+        val streakStorage = mutableMapOf<String, Any?>()
+        val mockPrefs = mock(SharedPreferences::class.java)
+        val mockEditor = mock(SharedPreferences.Editor::class.java)
+        `when`(mockApp.getSharedPreferences("klix_streak_prefs", Context.MODE_PRIVATE)).thenReturn(mockPrefs)
+        `when`(mockPrefs.edit()).thenReturn(mockEditor)
+        `when`(mockPrefs.getStringSet(anyString(), any())).thenAnswer { inv ->
+            @Suppress("UNCHECKED_CAST")
+            (streakStorage[inv.getArgument<String>(0)] as? Set<String>) ?: inv.getArgument<Set<String>?>(1)
+        }
+        `when`(mockPrefs.getInt(anyString(), anyInt())).thenAnswer { inv ->
+            (streakStorage[inv.getArgument<String>(0)] as? Int) ?: inv.getArgument<Int>(1)
+        }
+        `when`(mockEditor.putInt(anyString(), anyInt())).thenAnswer { inv ->
+            streakStorage[inv.getArgument<String>(0)] = inv.getArgument<Int>(1)
+            mockEditor
+        }
+        `when`(mockEditor.putStringSet(anyString(), any())).thenAnswer { inv ->
+            streakStorage[inv.getArgument<String>(0)] = inv.getArgument<Set<String>?>(1)
+            mockEditor
+        }
+
+        var missingRuntime = true
+        var passAll = false
+        val provider = object : ExecutionProvider {
+            override fun getTierName(): String = "Test"
+            override fun isAvailable(): Boolean = true
+            override suspend fun runCommand(command: String, workingDir: String?): CommandResult {
+                return if (missingRuntime) {
+                    CommandResult(127, "", "sh: python3: not found", 5L)
+                } else {
+                    val ch = ChallengeCatalog.findById("two_sum_on")!!
+                    if (command.contains(".klix_verify_")) {
+                        val out = ch.testCases.indices.joinToString("\n") { idx ->
+                            "__KLIX_TEST_JSON__:{\"idx\":$idx,\"ok\":$passAll,\"actual\":\"res\"}"
+                        }
+                        CommandResult(0, out, "", 10L)
+                    } else {
+                        CommandResult(0, "[]", "", 5L)
+                    }
+                }
+            }
+        }
+
+        val vm = ChallengeViewModel(
+            application = mockApp,
+            repository = ChallengeRepositoryImpl(mockApp, File(tempRoot, "streak_ch.json")),
+            executionProvider = provider,
+            scopeOverride = CoroutineScope(Dispatchers.Unconfined)
+        )
+        val challenge = ChallengeCatalog.findById("two_sum_on")!!
+        val file = vm.prepareChallengeFile("two_sum_on", workspaceDir)!!
+
+        // 1. Missing runtime must NOT claim streak
+        val latch1 = CountDownLatch(1)
+        vm.verifyAndRunChallenge("two_sum_on", "def two_sum(nums, target): return [0, 1]", file, workspaceDir.absolutePath) {
+            latch1.countDown()
+        }
+        assertTrue(latch1.await(3, TimeUnit.SECONDS))
+        assertFalse(StreakManager.isClaimedToday(mockApp))
+
+        // 2. Untouched starter code failing must NOT claim streak
+        missingRuntime = false
+        val latch2 = CountDownLatch(1)
+        vm.verifyAndRunChallenge("two_sum_on", challenge.starterCode, file, workspaceDir.absolutePath) {
+            latch2.countDown()
+        }
+        assertTrue(latch2.await(3, TimeUnit.SECONDS))
+        assertFalse(StreakManager.isClaimedToday(mockApp))
+
+        // 3. Solving challenge MUST automatically claim streak
+        passAll = true
+        val latch3 = CountDownLatch(1)
+        vm.verifyAndRunChallenge("two_sum_on", "def two_sum(nums, target): return [0, 1]", file, workspaceDir.absolutePath) {
+            latch3.countDown()
+        }
+        assertTrue(latch3.await(3, TimeUnit.SECONDS))
+        assertTrue(StreakManager.isClaimedToday(mockApp))
+        assertEquals(1, StreakManager.getStreakCount(mockApp))
     }
 }

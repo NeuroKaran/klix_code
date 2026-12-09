@@ -3,13 +3,28 @@ package com.klix.code.data.stats
 import android.content.Context
 import android.content.SharedPreferences
 import com.klix.code.widget.KlixWidgets
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+enum class StreakActivityType(val label: String) {
+    CODE_RUN("Code Run"),
+    GAME_PLAYED("Arena Game"),
+    CHALLENGE_COMPLETED("Challenge Solved")
+}
+
+data class StreakUnlockedEvent(
+    val newStreakCount: Int,
+    val activityType: StreakActivityType,
+    val timestampMs: Long = System.currentTimeMillis()
+)
 
 data class DayActivity(
     val dayOfMonth: Int,
@@ -24,7 +39,8 @@ data class StreakState(
     val streakCount: Int = 0,
     val isClaimedToday: Boolean = false,
     val weeklyActive: BooleanArray = BooleanArray(7),
-    val todayIndex: Int = 0,
+    val weeklyLabels: List<String> = listOf("M", "T", "W", "T", "F", "S", "S"),
+    val todayIndex: Int = 3,
     val millisUntilMidnight: Long = 0L,
     val totalMonthRuns: Int = 0,
     val monthActivities: List<DayActivity> = emptyList()
@@ -36,6 +52,7 @@ data class StreakState(
         if (streakCount != other.streakCount) return false
         if (isClaimedToday != other.isClaimedToday) return false
         if (!weeklyActive.contentEquals(other.weeklyActive)) return false
+        if (weeklyLabels != other.weeklyLabels) return false
         if (todayIndex != other.todayIndex) return false
         if (millisUntilMidnight != other.millisUntilMidnight) return false
         if (totalMonthRuns != other.totalMonthRuns) return false
@@ -47,6 +64,7 @@ data class StreakState(
         var result = streakCount
         result = 31 * result + isClaimedToday.hashCode()
         result = 31 * result + weeklyActive.contentHashCode()
+        result = 31 * result + weeklyLabels.hashCode()
         result = 31 * result + todayIndex
         result = 31 * result + millisUntilMidnight.hashCode()
         result = 31 * result + totalMonthRuns
@@ -59,65 +77,60 @@ object StreakManager {
     private const val PREFS_NAME = "klix_streak_prefs"
     private const val KEY_ACTIVE_DAYS = "active_days_set"
     private const val KEY_RUN_COUNTS_PREFIX = "run_count_"
+    const val ROLLING_TODAY_INDEX = 3
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
     private val _streakState = MutableStateFlow(StreakState())
     val streakState: StateFlow<StreakState> = _streakState.asStateFlow()
 
-    private fun getPrefs(context: Context): SharedPreferences {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val _streakUnlockedEvents = MutableSharedFlow<StreakUnlockedEvent>(extraBufferCapacity = 8)
+    val streakUnlockedEvents: SharedFlow<StreakUnlockedEvent> = _streakUnlockedEvents.asSharedFlow()
+
+    private fun getPrefs(context: Context): SharedPreferences? {
+        return try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun formatDate(date: Date): String = synchronized(dateFormat) {
+        dateFormat.format(date)
     }
 
     /**
-     * Checks whether today's daily streak has already been claimed.
+     * Checks whether today's daily streak has already been claimed via qualifying activity.
      */
     fun isClaimedToday(context: Context): Boolean {
-        val prefs = getPrefs(context)
-        val todayStr = dateFormat.format(Date())
+        val prefs = getPrefs(context) ?: return false
+        val todayStr = formatDate(Date())
         val daysSet = prefs.getStringSet(KEY_ACTIVE_DAYS, emptySet()) ?: emptySet()
         return daysSet.contains(todayStr)
     }
 
     /**
-     * Records/claims the daily login streak for today, updates widgets, and notifies observers.
-     * Returns the new streak count.
+     * Records a qualifying engagement activity (running code, playing an Arena game,
+     * or completing a coding challenge). Automatically claims today's streak on the first
+     * qualifying action of the day, refreshes reactive state, and notifies widgets.
+     *
+     * Returns true if today's streak was newly claimed by this call.
      */
-    fun claimDailyStreak(context: Context): Int {
-        val prefs = getPrefs(context)
-        val todayStr = dateFormat.format(Date())
+    @JvmOverloads
+    fun recordActivityRun(
+        context: Context,
+        count: Int = 1,
+        activityType: StreakActivityType = StreakActivityType.CODE_RUN
+    ): Boolean {
+        val prefs = getPrefs(context) ?: return false
+        val safeCount = count.coerceAtLeast(1)
+        val todayStr = formatDate(Date())
         val daysSet = prefs.getStringSet(KEY_ACTIVE_DAYS, emptySet())?.toMutableSet() ?: mutableSetOf()
-        val runKey = KEY_RUN_COUNTS_PREFIX + todayStr
-        val currentRuns = prefs.getInt(runKey, 0)
-        val editor = prefs.edit()
-
-        if (!daysSet.contains(todayStr)) {
-            daysSet.add(todayStr)
-            editor.putStringSet(KEY_ACTIVE_DAYS, daysSet)
-        }
-        if (currentRuns == 0) {
-            editor.putInt(runKey, 1)
-        }
-        editor.apply()
-
-        refresh(context)
-        KlixWidgets.updateAll(context)
-        return getStreakCount(context)
-    }
-
-    /**
-     * Records a real run/execution in the sandbox, terminal, editor, or agent.
-     * Increments the daily run counter, records the active day in the streak set,
-     * refreshes streak and month activity state, and notifies widgets.
-     */
-    fun recordActivityRun(context: Context, count: Int = 1) {
-        val prefs = getPrefs(context)
-        val todayStr = dateFormat.format(Date())
-        val daysSet = prefs.getStringSet(KEY_ACTIVE_DAYS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        val wasClaimedBefore = daysSet.contains(todayStr)
         daysSet.add(todayStr)
 
         val runKey = KEY_RUN_COUNTS_PREFIX + todayStr
         val currentRuns = prefs.getInt(runKey, 0)
-        val newRuns = currentRuns + count
+        val newRuns = currentRuns + safeCount
 
         prefs.edit()
             .putStringSet(KEY_ACTIVE_DAYS, daysSet)
@@ -126,20 +139,23 @@ object StreakManager {
 
         refresh(context)
         KlixWidgets.updateAll(context)
-    }
 
-    /**
-     * Compatibility wrapper for activity recording.
-     */
-    fun recordActivity(context: Context) {
-        recordActivityRun(context, 1)
+        if (!wasClaimedBefore) {
+            _streakUnlockedEvents.tryEmit(
+                StreakUnlockedEvent(
+                    newStreakCount = _streakState.value.streakCount,
+                    activityType = activityType
+                )
+            )
+        }
+        return !wasClaimedBefore
     }
 
     /**
      * Returns the recorded run count for a specific date (yyyy-MM-dd).
      */
     fun getRunCountForDay(context: Context, dateStr: String): Int {
-        val prefs = getPrefs(context)
+        val prefs = getPrefs(context) ?: return 0
         val explicitRuns = prefs.getInt(KEY_RUN_COUNTS_PREFIX + dateStr, 0)
         if (explicitRuns > 0) return explicitRuns
         val daysSet = prefs.getStringSet(KEY_ACTIVE_DAYS, emptySet()) ?: emptySet()
@@ -198,28 +214,28 @@ object StreakManager {
      *   If yesterday was missed, streak is 0 until claimed.
      */
     fun getStreakCount(context: Context): Int {
-        val prefs = getPrefs(context)
+        val prefs = getPrefs(context) ?: return 0
         val daysSet = prefs.getStringSet(KEY_ACTIVE_DAYS, emptySet()) ?: emptySet()
         if (daysSet.isEmpty()) return 0
 
         val cal = Calendar.getInstance()
-        val todayStr = dateFormat.format(cal.time)
+        val todayStr = formatDate(cal.time)
 
         var streak = 0
         if (daysSet.contains(todayStr)) {
             streak++
             cal.add(Calendar.DAY_OF_YEAR, -1)
-            while (daysSet.contains(dateFormat.format(cal.time))) {
+            while (daysSet.contains(formatDate(cal.time))) {
                 streak++
                 cal.add(Calendar.DAY_OF_YEAR, -1)
             }
         } else {
             cal.add(Calendar.DAY_OF_YEAR, -1)
-            val yesterdayStr = dateFormat.format(cal.time)
+            val yesterdayStr = formatDate(cal.time)
             if (daysSet.contains(yesterdayStr)) {
                 streak++
                 cal.add(Calendar.DAY_OF_YEAR, -1)
-                while (daysSet.contains(dateFormat.format(cal.time))) {
+                while (daysSet.contains(formatDate(cal.time))) {
                     streak++
                     cal.add(Calendar.DAY_OF_YEAR, -1)
                 }
@@ -245,7 +261,7 @@ object StreakManager {
      * Returns a 7-element boolean array for Monday..Sunday of the current week.
      */
     fun getWeeklyActiveDays(context: Context): BooleanArray {
-        val prefs = getPrefs(context)
+        val prefs = getPrefs(context) ?: return BooleanArray(7)
         val daysSet = prefs.getStringSet(KEY_ACTIVE_DAYS, emptySet()) ?: emptySet()
 
         val cal = Calendar.getInstance()
@@ -255,11 +271,59 @@ object StreakManager {
 
         val result = BooleanArray(7)
         for (i in 0..6) {
-            val dateStr = dateFormat.format(cal.time)
+            val dateStr = formatDate(cal.time)
             result[i] = daysSet.contains(dateStr)
             cal.add(Calendar.DAY_OF_YEAR, 1)
         }
         return result
+    }
+
+    /**
+     * Returns a 7-element boolean array centered on today:
+     * indices 0..2 = past 3 days, index 3 = today, indices 4..6 = next 3 days.
+     */
+    fun getRollingWeeklyActiveDays(
+        context: Context,
+        nowCalendar: Calendar = Calendar.getInstance()
+    ): BooleanArray {
+        val prefs = getPrefs(context) ?: return BooleanArray(7)
+        val daysSet = prefs.getStringSet(KEY_ACTIVE_DAYS, emptySet()) ?: emptySet()
+
+        val cal = (nowCalendar.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, -ROLLING_TODAY_INDEX)
+        }
+        val result = BooleanArray(7)
+        for (i in 0..6) {
+            result[i] = i <= ROLLING_TODAY_INDEX && daysSet.contains(formatDate(cal.time))
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return result
+    }
+
+    /**
+     * Returns single-letter weekday labels ("M".."S") for the rolling 7-day window
+     * [today - 3 .. today + 3].
+     */
+    fun getRollingWeekDayLabels(nowCalendar: Calendar = Calendar.getInstance()): List<String> {
+        val cal = (nowCalendar.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, -ROLLING_TODAY_INDEX)
+        }
+        val labels = ArrayList<String>(7)
+        for (i in 0..6) {
+            val label = when (cal.get(Calendar.DAY_OF_WEEK)) {
+                Calendar.MONDAY -> "M"
+                Calendar.TUESDAY -> "T"
+                Calendar.WEDNESDAY -> "W"
+                Calendar.THURSDAY -> "T"
+                Calendar.FRIDAY -> "F"
+                Calendar.SATURDAY -> "S"
+                Calendar.SUNDAY -> "S"
+                else -> ""
+            }
+            labels.add(label)
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return labels
     }
 
     /**
@@ -294,8 +358,8 @@ object StreakManager {
     fun refresh(context: Context) {
         val count = getStreakCount(context)
         val claimed = isClaimedToday(context)
-        val weekly = getWeeklyActiveDays(context)
-        val todayIdx = getCurrentDayOfWeekIndex()
+        val weekly = getRollingWeeklyActiveDays(context)
+        val labels = getRollingWeekDayLabels()
         val millis = getMillisUntilNextMidnight()
         val monthActivities = getMonthActivities(context)
         val totalMonthRuns = monthActivities.sumOf { it.runCount }
@@ -303,7 +367,8 @@ object StreakManager {
             streakCount = count,
             isClaimedToday = claimed,
             weeklyActive = weekly,
-            todayIndex = todayIdx,
+            weeklyLabels = labels,
+            todayIndex = ROLLING_TODAY_INDEX,
             millisUntilMidnight = millis,
             totalMonthRuns = totalMonthRuns,
             monthActivities = monthActivities

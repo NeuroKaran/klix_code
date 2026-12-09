@@ -31,6 +31,7 @@ import com.klix.code.data.challenges.ChallengeEvaluationOutcome
 import com.klix.code.data.challenges.ChallengeEvaluator
 import com.klix.code.data.challenges.CodingChallenge
 import com.klix.code.data.sandbox.SandboxExecutionProvider
+import com.klix.code.data.stats.StreakActivityType
 import com.klix.code.data.stats.StreakManager
 import com.klix.code.ui.feedback.KlixFeedbackEvent
 import kotlinx.coroutines.CoroutineScope
@@ -186,6 +187,17 @@ class ArenaViewModel @JvmOverloads constructor(
 
     private val localPlayerId: String = statsRepository.getOrCreateLocalPlayerId()
     private val recordedMatchIds = mutableSetOf<String>()
+    private val streakRecordedMatchIds = mutableSetOf<String>()
+
+    private fun recordStreakOnceForMatch(
+        matchId: String,
+        activityType: StreakActivityType = StreakActivityType.GAME_PLAYED
+    ) {
+        if (!streakRecordedMatchIds.add(matchId)) return
+        try {
+            StreakManager.recordActivityRun(getApplication(), activityType = activityType)
+        } catch (_: Throwable) {}
+    }
 
     private var pendingMatchConfig: ArenaMatchConfig? = null
     private var countdownJob: Job? = null
@@ -880,6 +892,7 @@ class ArenaViewModel @JvmOverloads constructor(
                 )
                 _uiState.update { it.copy(activeGame = updated) }
                 emitAudioCue(KlixFeedbackEvent.ROUND_CLEAR)
+                recordStreakOnceForMatch(active.matchId, StreakActivityType.GAME_PLAYED)
 
                 emitMultiplayerProgress(
                     matchId = active.matchId,
@@ -1048,6 +1061,7 @@ class ArenaViewModel @JvmOverloads constructor(
             // Round cleared!
             val gained = BlockMemoryEngine.computeRoundPoints(active.round, active.roundMistakes)
             val newScore = active.score + gained
+            recordStreakOnceForMatch(active.matchId, StreakActivityType.GAME_PLAYED)
 
             if (active.round >= active.maxRounds) {
                 emitAudioCue(KlixFeedbackEvent.CELEBRATION)
@@ -1189,10 +1203,6 @@ class ArenaViewModel @JvmOverloads constructor(
 
         scope.launch {
             try {
-                try {
-                    StreakManager.recordActivityRun(getApplication())
-                } catch (_: Throwable) {}
-
                 val relPath = "arena_sprint/${active.challenge.fileName}"
                 val challengeFile = File(workspaceDir, relPath)
                 val outcome = evaluator.evaluate(
@@ -1203,6 +1213,14 @@ class ArenaViewModel @JvmOverloads constructor(
                     relativeScriptPath = relPath,
                     runUserScriptFirst = true
                 )
+
+                val didEditStarter = active.code.trim() != active.challenge.starterCode.trim()
+                if (!outcome.runtimeMissing && (outcome.allPassed || didEditStarter)) {
+                    recordStreakOnceForMatch(
+                        active.matchId,
+                        if (outcome.allPassed) StreakActivityType.CHALLENGE_COMPLETED else StreakActivityType.GAME_PLAYED
+                    )
+                }
 
                 val curr = _uiState.value.activeGame as? ActiveArenaGameState.CodingSprintPlaying ?: return@launch
                 if (curr.matchId != active.matchId) return@launch
@@ -1377,7 +1395,14 @@ class ArenaViewModel @JvmOverloads constructor(
             blockMemoryScore = blockMemoryScore,
             codingSprintSolvedTimeMs = codingSprintSolvedTimeMs
         )
-        try { StreakManager.recordActivityRun(getApplication()) } catch (_: Throwable) {}
+        val didActuallyPlay = when (gameType) {
+            ArenaGameType.SCHULTE_TABLE -> scoreEarned > 0 || schulteTablesSolved > 0
+            ArenaGameType.BLOCK_MEMORY -> scoreEarned > 0 || blockMemoryLevelReached > 1
+            ArenaGameType.CODING_SPRINT -> codingSprintSolvedTimeMs != null
+        }
+        if (didActuallyPlay) {
+            recordStreakOnceForMatch(matchId, StreakActivityType.GAME_PLAYED)
+        }
 
         val playerName = _uiState.value.localPlayerName
         val placement = ArenaMatchPlacement(
@@ -1405,7 +1430,6 @@ class ArenaViewModel @JvmOverloads constructor(
             blockMemoryScore = blockMemoryScore,
             codingSprintSolvedTimeMs = codingSprintSolvedTimeMs
         )
-        try { StreakManager.recordActivityRun(getApplication()) } catch (_: Throwable) {}
 
         _uiState.update { state ->
             state.copy(
@@ -1487,7 +1511,7 @@ class ArenaViewModel @JvmOverloads constructor(
                 blockMemoryScore = blockScore,
                 codingSprintSolvedTimeMs = sprintSolveTime
             ).also {
-                try { StreakManager.recordActivityRun(getApplication()) } catch (_: Throwable) {}
+                recordStreakOnceForMatch(result.matchId, StreakActivityType.GAME_PLAYED)
             }
         } else {
             _uiState.value.rankings

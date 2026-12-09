@@ -2,7 +2,12 @@ package com.klix.code
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.klix.code.data.stats.StreakActivityType
 import com.klix.code.data.stats.StreakManager
+import com.klix.code.data.stats.StreakUnlockedEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -92,15 +97,38 @@ class StreakManagerTest {
     }
 
     @Test
-    fun testClaimDailyStreakIncrementsCount() {
+    fun testFirstActivityRunAutomaticallyClaimsTodayAndEmitsEventOnce() = runBlocking {
         assertFalse(StreakManager.isClaimedToday(mockContext))
-        val newCount = StreakManager.claimDailyStreak(mockContext)
-        assertEquals(1, newCount)
-        assertTrue(StreakManager.isClaimedToday(mockContext))
+        val events = mutableListOf<StreakUnlockedEvent>()
+        val job = launch(Dispatchers.Unconfined) {
+            StreakManager.streakUnlockedEvents.collect { events.add(it) }
+        }
+        try {
+            val firstClaimed = StreakManager.recordActivityRun(
+                context = mockContext,
+                activityType = StreakActivityType.GAME_PLAYED
+            )
+            assertTrue(firstClaimed)
+            assertEquals(1, StreakManager.getStreakCount(mockContext))
+            assertTrue(StreakManager.isClaimedToday(mockContext))
+            assertEquals(1, events.size)
+            assertEquals(1, events.first().newStreakCount)
+            assertEquals(StreakActivityType.GAME_PLAYED, events.first().activityType)
+
+            val secondClaimed = StreakManager.recordActivityRun(
+                context = mockContext,
+                activityType = StreakActivityType.CODE_RUN
+            )
+            assertFalse(secondClaimed)
+            assertEquals(1, events.size)
+            assertEquals(1, StreakManager.getStreakCount(mockContext))
+        } finally {
+            job.cancel()
+        }
     }
 
     @Test
-    fun testUnbrokenStreakFromYesterday() {
+    fun testUnbrokenStreakFromYesterdayIncrementsOnActivity() {
         val cal = Calendar.getInstance()
         cal.add(Calendar.DAY_OF_YEAR, -1)
         val yesterday = dateFormat.format(cal.time)
@@ -108,21 +136,25 @@ class StreakManagerTest {
         cal.add(Calendar.DAY_OF_YEAR, -1)
         val dayBefore = dateFormat.format(cal.time)
 
-        // User logged in yesterday and day before
+        // User was active yesterday and day before
         storage["active_days_set"] = setOf(yesterday, dayBefore)
 
-        // Before claiming today, streak count should be 2
+        // Before completing an action today, streak count is 2 and unclaimed
         assertEquals(2, StreakManager.getStreakCount(mockContext))
         assertFalse(StreakManager.isClaimedToday(mockContext))
 
-        // After claiming today, streak count becomes 3
-        val claimed = StreakManager.claimDailyStreak(mockContext)
-        assertEquals(3, claimed)
+        // Completing a challenge automatically claims today and increments streak to 3
+        val newlyClaimed = StreakManager.recordActivityRun(
+            context = mockContext,
+            activityType = StreakActivityType.CHALLENGE_COMPLETED
+        )
+        assertTrue(newlyClaimed)
+        assertEquals(3, StreakManager.getStreakCount(mockContext))
         assertTrue(StreakManager.isClaimedToday(mockContext))
     }
 
     @Test
-    fun testBrokenStreakWhenYesterdayMissed() {
+    fun testBrokenStreakWhenYesterdayMissedStartsFreshAtOne() {
         val cal = Calendar.getInstance()
         cal.add(Calendar.DAY_OF_YEAR, -3)
         val threeDaysAgo = dateFormat.format(cal.time)
@@ -130,13 +162,17 @@ class StreakManagerTest {
         // Last activity was 3 days ago
         storage["active_days_set"] = setOf(threeDaysAgo)
 
-        // Streak is broken (yesterday was missed) -> count is 0 before claiming
+        // Streak is broken (yesterday was missed) -> count is 0 before activity
         assertEquals(0, StreakManager.getStreakCount(mockContext))
         assertFalse(StreakManager.isClaimedToday(mockContext))
 
-        // Claiming today starts a fresh streak of 1
-        val claimed = StreakManager.claimDailyStreak(mockContext)
-        assertEquals(1, claimed)
+        // Running code starts a fresh streak of 1
+        val newlyClaimed = StreakManager.recordActivityRun(
+            context = mockContext,
+            activityType = StreakActivityType.CODE_RUN
+        )
+        assertTrue(newlyClaimed)
+        assertEquals(1, StreakManager.getStreakCount(mockContext))
         assertTrue(StreakManager.isClaimedToday(mockContext))
     }
 
@@ -150,6 +186,36 @@ class StreakManagerTest {
 
         assertEquals(7, weekly.size)
         assertTrue(weekly[todayIdx])
+    }
+
+    @Test
+    fun testRollingWeeklyWindowShowsPastThreeDaysTodayAndFutureThreeDays() {
+        val mondayCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 7, 10, 0, 0) // Monday
+        }
+        val friCal = (mondayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -3) }
+        val satCal = (mondayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -2) }
+        val sunCal = (mondayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+        val futureCal = (mondayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+
+        storage["active_days_set"] = setOf(
+            dateFormat.format(friCal.time),
+            dateFormat.format(sunCal.time),
+            dateFormat.format(futureCal.time) // future dates should never light up
+        )
+
+        val rolling = StreakManager.getRollingWeeklyActiveDays(mockContext, mondayCal)
+        val labels = StreakManager.getRollingWeekDayLabels(mondayCal)
+
+        assertEquals(7, rolling.size)
+        assertEquals(listOf("F", "S", "S", "M", "T", "W", "T"), labels)
+        assertTrue("3 days ago (Fri) should be active", rolling[0])
+        assertFalse("2 days ago (Sat) should be missed", rolling[1])
+        assertTrue("Yesterday (Sun) should be active", rolling[2])
+        assertFalse("Today (Mon) not yet claimed", rolling[3])
+        assertFalse("Future days must stay inactive", rolling[4])
+        assertFalse(rolling[5])
+        assertFalse(rolling[6])
     }
 
     @Test
@@ -177,4 +243,3 @@ class StreakManagerTest {
         assertEquals(daysInMonth, activities.last().dayOfMonth)
     }
 }
-

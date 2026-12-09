@@ -1,6 +1,8 @@
 package com.klix.code.arena
 
 import android.app.Application
+import android.content.Context
+import android.content.SharedPreferences
 import com.klix.code.data.agent.execution.CommandResult
 import com.klix.code.data.agent.execution.ExecutionProvider
 import com.klix.code.data.arena.ArenaConnectionMode
@@ -10,6 +12,7 @@ import com.klix.code.data.arena.ArenaSprintCatalog
 import com.klix.code.data.arena.ArenaStatsRepositoryImpl
 import com.klix.code.data.arena.SchulteTableEngine
 import com.klix.code.data.arena.lan.ArenaNetworkEnvironment
+import com.klix.code.data.stats.StreakManager
 import com.klix.code.ui.viewmodel.ActiveArenaGameState
 import com.klix.code.ui.viewmodel.ArenaViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -303,6 +306,60 @@ class ArenaViewModelTest {
         assertEquals(ArenaGameType.CODING_SPRINT, results.gameType)
         assertEquals(1, vm.uiState.value.rankings.stats.codingSprintsSolved)
         assertNotNull(vm.uiState.value.rankings.stats.fastestCodingSprintMs)
+    }
+
+    @Test
+    fun testSchulteCompletionAutoClaimsStreakOnceAndIdleTimeoutDoesNot() = runBlocking {
+        val streakStorage = mutableMapOf<String, Any?>()
+        val streakPrefs = mock(SharedPreferences::class.java)
+        val streakEditor = mock(SharedPreferences.Editor::class.java)
+        `when`(mockApp.getSharedPreferences("klix_streak_prefs", Context.MODE_PRIVATE)).thenReturn(streakPrefs)
+        `when`(streakPrefs.edit()).thenReturn(streakEditor)
+        `when`(streakPrefs.getStringSet(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any())).thenAnswer { inv ->
+            @Suppress("UNCHECKED_CAST")
+            (streakStorage[inv.getArgument<String>(0)] as? Set<String>) ?: inv.getArgument<Set<String>?>(1)
+        }
+        `when`(streakPrefs.getInt(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyInt())).thenAnswer { inv ->
+            (streakStorage[inv.getArgument<String>(0)] as? Int) ?: inv.getArgument<Int>(1)
+        }
+        `when`(streakEditor.putInt(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyInt())).thenAnswer { inv ->
+            streakStorage[inv.getArgument<String>(0)] = inv.getArgument<Int>(1)
+            streakEditor
+        }
+        `when`(streakEditor.putStringSet(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any())).thenAnswer { inv ->
+            streakStorage[inv.getArgument<String>(0)] = inv.getArgument<Set<String>?>(1)
+            streakEditor
+        }
+        assertFalse(StreakManager.isClaimedToday(mockApp))
+
+        val vm = createViewModel(dummyExecutionProvider())
+        // 1. Timeout with 0 cells tapped must NOT claim streak
+        vm.startChallenge(
+            ArenaGameType.SCHULTE_TABLE,
+            schulteGridSize = 2,
+            countdownSecondsOverride = 0,
+            durationLimitMsOverride = 180L
+        )
+        waitForGameState<ActiveArenaGameState.MatchResults>(vm)
+        assertFalse("Idle game timeout with 0 score must not claim streak", StreakManager.isClaimedToday(mockApp))
+
+        // 2. Playing and clearing tables claims today's streak once per match
+        vm.dismissMatchResults()
+        vm.startChallenge(
+            ArenaGameType.SCHULTE_TABLE,
+            schulteGridSize = 2,
+            countdownSecondsOverride = 0,
+            durationLimitMsOverride = 350L
+        )
+        waitForGameState<ActiveArenaGameState.SchultePlaying>(vm)
+        for (n in 1..4) vm.onSchulteCellTap(n)
+        for (n in 1..4) vm.onSchulteCellTap(n)
+        waitForGameState<ActiveArenaGameState.MatchResults>(vm)
+
+        assertTrue(StreakManager.isClaimedToday(mockApp))
+        assertEquals(1, StreakManager.getStreakCount(mockApp))
+        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        assertEquals(1, StreakManager.getRunCountForDay(mockApp, todayStr))
     }
 
     private suspend inline fun <reified T : ActiveArenaGameState> waitForGameState(vm: ArenaViewModel): T {

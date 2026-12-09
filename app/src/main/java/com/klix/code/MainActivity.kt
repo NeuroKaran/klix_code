@@ -101,9 +101,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.klix.code.data.arena.ArenaGameType
 import com.klix.code.data.sandbox.LanguageRunner
 import com.klix.code.data.sandbox.SandboxStatus
+import com.klix.code.data.stats.StreakActivityType
 import com.klix.code.data.stats.StreakManager
+import com.klix.code.data.stats.StreakMissionKind
+import com.klix.code.data.stats.StreakMissionPlanner
+import com.klix.code.data.stats.StreakUnlockedEvent
 import com.klix.code.data.agent.session.flattenFileTree
 import com.klix.code.ui.components.agent.AgentChatPanel
 import com.klix.code.ui.components.agent.AgentSettingsDialog
@@ -172,11 +177,13 @@ import com.klix.code.ui.viewmodel.UpdateUIState
 import com.klix.code.ui.components.update.UpdateDialog
 import com.klix.code.ui.components.streak.DailyStreakDialog
 import com.klix.code.ui.components.streak.StreakPillButton
+import com.klix.code.ui.components.streak.StreakUnlockedToastBanner
 import androidx.compose.material.icons.filled.History
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.text.style.TextAlign
@@ -420,7 +427,148 @@ class MainActivity : ComponentActivity() {
                 val arenaUiState by arenaViewModel.uiState.collectAsState()
 
                 val streakState by StreakManager.streakState.collectAsState()
+                val installedTools by terminalViewModel.sandboxManager.installedTools.collectAsState()
                 var showDailyStreakDialog by rememberSaveable { mutableStateOf(false) }
+                var hasAutoPromptedStreakThisSession by rememberSaveable { mutableStateOf(false) }
+                var activeStreakUnlockedBanner by remember { mutableStateOf<StreakUnlockedEvent?>(null) }
+                var runnableWorkspaceFile by remember { mutableStateOf<File?>(null) }
+
+                val executeRunForTab: (EditorTab) -> Unit = { tab ->
+                    val matchedChallenge = challengeViewModel.getChallengeForUri(tab.uri)
+                    if (matchedChallenge != null) {
+                        val challengeFile = File(activeWorkspaceDir, matchedChallenge.relativeWorkspacePath)
+                        val sandboxCwd = activeWorkspace?.relativePath ?: "/workspaces/default"
+                        challengeViewModel.verifyAndRunChallenge(
+                            challengeId = matchedChallenge.id,
+                            currentCode = tab.content,
+                            challengeFile = challengeFile,
+                            sandboxWorkingDir = sandboxCwd,
+                            onComplete = { outcome ->
+                                val cmd = "${matchedChallenge.language.runCommandPrefix} ${matchedChallenge.relativeWorkspacePath}"
+                                terminalViewModel.logExternalExecution(
+                                    command = cmd,
+                                    stdout = outcome.stdout,
+                                    stderr = outcome.stderr,
+                                    exitCode = outcome.exitCode
+                                )
+                                val summary = if (outcome.allPassed) {
+                                    "All ${outcome.passedCount}/${outcome.totalCount} tests passed!"
+                                } else if (outcome.runtimeMissing) {
+                                    "Python 3 runtime not installed in sandbox"
+                                } else {
+                                    "${outcome.passedCount}/${outcome.totalCount} tests passed"
+                                }
+                                Toast.makeText(applicationContext, summary, Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                    } else {
+                        val resolution = LanguageRunner.resolveRunCommand(
+                            tab = tab,
+                            workspace = activeWorkspace,
+                            sandboxManager = terminalViewModel.sandboxManager
+                        )
+                        when {
+                            resolution.requiresSetup -> {
+                                val neededTool = resolution.missingToolId ?: "python3"
+                                pendingRunTabAfterDownload = tab
+                                pendingToolchainPromptId = terminalViewModel.sandboxManager.normalizeToolId(neededTool)
+                            }
+                            resolution.command == null -> {
+                                Toast.makeText(
+                                    applicationContext,
+                                    resolution.errorMessage ?: "Cannot run '${tab.name}'.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            else -> {
+                                StreakManager.recordActivityRun(
+                                    context = applicationContext,
+                                    activityType = StreakActivityType.CODE_RUN
+                                )
+                                terminalViewModel.executeCommand(resolution.command)
+                                isTerminalOpen = true
+                            }
+                        }
+                    }
+                }
+
+                val saveIfNeededAndRun: (EditorTab) -> Unit = { tab ->
+                    if (tab.isModified) {
+                        viewModel.saveTab(tab.uri) {
+                            val savedTab = viewModel.openTabs.value.find { it.uri == tab.uri }
+                                ?: tab.copy(isModified = false)
+                            executeRunForTab(savedTab)
+                        }
+                    } else {
+                        executeRunForTab(tab)
+                    }
+                }
+
+                // Refresh runnable workspace file candidate off main thread
+                LaunchedEffect(activeWorkspaceDir, fileTree, installedTools, showDailyStreakDialog) {
+                    runnableWorkspaceFile = withContext(Dispatchers.IO) {
+                        StreakMissionPlanner.findRunnableWorkspaceFile(activeWorkspaceDir) { toolId ->
+                            terminalViewModel.sandboxManager.isToolInstalled(toolId)
+                        }
+                    }
+                }
+
+                // Celebrate automatically claimed streaks
+                LaunchedEffect(Unit) {
+                    StreakManager.streakUnlockedEvents.collect { event ->
+                        if (event.activityType != StreakActivityType.CHALLENGE_COMPLETED &&
+                            challengeViewModel.rewardEvent.value == null
+                        ) {
+                            feedback.celebration()
+                            activeStreakUnlockedBanner = event
+                        }
+                    }
+                }
+
+                LaunchedEffect(activeStreakUnlockedBanner) {
+                    if (activeStreakUnlockedBanner != null) {
+                        delay(3400L)
+                        activeStreakUnlockedBanner = null
+                    }
+                }
+
+                val currentOpenTab = openTabs.find { it.uri == activeTabUri }
+                val openTabChallenge = currentOpenTab?.let { challengeViewModel.getChallengeForUri(it.uri) }
+                val isOpenTabRunnable = remember(currentOpenTab, activeWorkspace, installedTools, isSandboxInstalled) {
+                    currentOpenTab != null &&
+                        LanguageRunner.resolveRunCommand(
+                            tab = currentOpenTab,
+                            workspace = activeWorkspace,
+                            sandboxManager = terminalViewModel.sandboxManager
+                        ).command != null
+                }
+                val unsolvedChallenges = remember(challengeProfile) {
+                    challengeProfile.challenges.filter { ch ->
+                        challengeProfile.progressById[ch.id]?.isSolved != true
+                    }
+                }
+                val currentStreakMission = remember(
+                    streakState.streakCount,
+                    isSandboxInstalled,
+                    installedTools,
+                    currentOpenTab,
+                    openTabChallenge,
+                    isOpenTabRunnable,
+                    runnableWorkspaceFile,
+                    unsolvedChallenges
+                ) {
+                    StreakMissionPlanner.selectMission(
+                        streakCount = streakState.streakCount,
+                        isSandboxInstalled = isSandboxInstalled,
+                        isPythonInstalled = terminalViewModel.sandboxManager.isToolInstalled("python3"),
+                        openFileName = currentOpenTab?.name,
+                        openFilePath = currentOpenTab?.uri?.path,
+                        openFileChallenge = openTabChallenge,
+                        isOpenFileRunnable = isOpenTabRunnable,
+                        workspaceRunnableFile = runnableWorkspaceFile,
+                        unsolvedChallenges = unsolvedChallenges
+                    )
+                }
 
                 // Auto-refresh streak state at 12 midnight
                 LaunchedEffect(Unit) {
@@ -435,6 +583,40 @@ class MainActivity : ComponentActivity() {
                 val updateState by updateViewModel.uiState.collectAsState()
                 val isUpdateDialogVisible by updateViewModel.isDialogVisible.collectAsState()
                 val snackMessage by updateViewModel.snackMessage.collectAsState()
+
+                // Prompt user once on app entry with a single low-friction action to auto-claim today's streak
+                LaunchedEffect(
+                    isOnboardingCompleted,
+                    pendingWidgetAction,
+                    showSandboxWarningDialog,
+                    isUpdateDialogVisible
+                ) {
+                    if (!isOnboardingCompleted || hasAutoPromptedStreakThisSession) return@LaunchedEffect
+                    if (pendingWidgetAction != null || showSandboxWarningDialog || isUpdateDialogVisible) return@LaunchedEffect
+                    if (openTabs.isNotEmpty() || isTerminalOpen || isAgentPanelOpen || isArenaOpen || isDailyChallengesOpen || showRecentProjectsDialog) {
+                        return@LaunchedEffect
+                    }
+
+                    val claimedToday = withContext(Dispatchers.IO) {
+                        StreakManager.refresh(applicationContext)
+                        StreakManager.isClaimedToday(applicationContext)
+                    }
+                    if (claimedToday) {
+                        hasAutoPromptedStreakThisSession = true
+                        return@LaunchedEffect
+                    }
+
+                    delay(380L)
+                    if (!isOnboardingCompleted || hasAutoPromptedStreakThisSession) return@LaunchedEffect
+                    if (pendingWidgetAction != null || showSandboxWarningDialog || isUpdateDialogVisible) return@LaunchedEffect
+                    if (openTabs.isNotEmpty() || isTerminalOpen || isAgentPanelOpen || isArenaOpen || isDailyChallengesOpen || showRecentProjectsDialog) {
+                        return@LaunchedEffect
+                    }
+                    if (!StreakManager.isClaimedToday(applicationContext)) {
+                        hasAutoPromptedStreakThisSession = true
+                        showDailyStreakDialog = true
+                    }
+                }
 
                 // Check for updates every time the app is opened or brought to the foreground
                 DisposableEffect(Unit) {
@@ -497,7 +679,9 @@ class MainActivity : ComponentActivity() {
 
                 // Handle Widget Actions
                 LaunchedEffect(pendingWidgetAction) {
-                    when (pendingWidgetAction) {
+                    val action = pendingWidgetAction ?: return@LaunchedEffect
+                    hasAutoPromptedStreakThisSession = true
+                    when (action) {
                         KlixWidgets.ACTION_NEW_PROJECT, KlixWidgets.ACTION_OPEN_FOLDER -> {
                             viewModel.openSandboxWorkspace()
                         }
@@ -859,73 +1043,9 @@ class MainActivity : ComponentActivity() {
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .background(LimeBrandColor)
                                                     .clickable {
-                                                        fun executeRunForTab(tab: com.klix.code.data.model.EditorTab) {
-                                                            val matchedChallenge = challengeViewModel.getChallengeForUri(tab.uri)
-                                                            if (matchedChallenge != null) {
-                                                                val challengeFile = File(activeWorkspaceDir, matchedChallenge.relativeWorkspacePath)
-                                                                val sandboxCwd = activeWorkspace?.relativePath ?: "/workspaces/default"
-                                                                challengeViewModel.verifyAndRunChallenge(
-                                                                    challengeId = matchedChallenge.id,
-                                                                    currentCode = tab.content,
-                                                                    challengeFile = challengeFile,
-                                                                    sandboxWorkingDir = sandboxCwd,
-                                                                    onComplete = { outcome ->
-                                                                        val cmd = "${matchedChallenge.language.runCommandPrefix} ${matchedChallenge.relativeWorkspacePath}"
-                                                                        terminalViewModel.logExternalExecution(
-                                                                            command = cmd,
-                                                                            stdout = outcome.stdout,
-                                                                            stderr = outcome.stderr,
-                                                                            exitCode = outcome.exitCode
-                                                                        )
-                                                                        val summary = if (outcome.allPassed) {
-                                                                            "All ${outcome.passedCount}/${outcome.totalCount} tests passed!"
-                                                                        } else if (outcome.runtimeMissing) {
-                                                                            "Python 3 runtime not installed in sandbox"
-                                                                        } else {
-                                                                            "${outcome.passedCount}/${outcome.totalCount} tests passed"
-                                                                        }
-                                                                        Toast.makeText(applicationContext, summary, Toast.LENGTH_SHORT).show()
-                                                                    }
-                                                                )
-                                                            } else {
-                                                                val resolution = LanguageRunner.resolveRunCommand(
-                                                                    tab = tab,
-                                                                    workspace = activeWorkspace,
-                                                                    sandboxManager = terminalViewModel.sandboxManager
-                                                                )
-                                                                when {
-                                                                    resolution.requiresSetup -> {
-                                                                        val neededTool = resolution.missingToolId ?: "python3"
-                                                                        pendingRunTabAfterDownload = tab
-                                                                        pendingToolchainPromptId = terminalViewModel.sandboxManager.normalizeToolId(neededTool)
-                                                                    }
-                                                                    resolution.command == null -> {
-                                                                        Toast.makeText(
-                                                                            applicationContext,
-                                                                            resolution.errorMessage ?: "Cannot run '${tab.name}'.",
-                                                                            Toast.LENGTH_LONG
-                                                                        ).show()
-                                                                    }
-                                                                    else -> {
-                                                                        StreakManager.recordActivityRun(applicationContext)
-                                                                        terminalViewModel.executeCommand(resolution.command)
-                                                                        isTerminalOpen = true
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-
                                                         activeTab?.let { tab ->
                                                             feedback.agentSend()
-                                                            if (tab.isModified) {
-                                                                viewModel.saveActiveTab {
-                                                                    val savedTab = viewModel.openTabs.value.find { it.uri == tab.uri }
-                                                                        ?: tab.copy(isModified = false)
-                                                                    executeRunForTab(savedTab)
-                                                                }
-                                                            } else {
-                                                                executeRunForTab(tab)
-                                                            }
+                                                            saveIfNeededAndRun(tab)
                                                         }
                                                     }
                                                     .pressEffect(0.92f)
@@ -966,7 +1086,6 @@ class MainActivity : ComponentActivity() {
                                                     .clickable(enabled = isModified) {
                                                         feedback.success()
                                                         viewModel.saveActiveTab()
-                                                        StreakManager.recordActivityRun(applicationContext)
                                                     }
                                                     .pressEffect(0.92f),
                                                 contentAlignment = Alignment.Center
@@ -1780,7 +1899,10 @@ class MainActivity : ComponentActivity() {
                                             sandboxManager = terminalViewModel.sandboxManager
                                         )
                                         if (rerun.command != null) {
-                                            StreakManager.recordActivityRun(applicationContext)
+                                            StreakManager.recordActivityRun(
+                                                context = applicationContext,
+                                                activityType = StreakActivityType.CODE_RUN
+                                            )
                                             terminalViewModel.executeCommand(rerun.command)
                                             isTerminalOpen = true
                                         }
@@ -1830,6 +1952,69 @@ class MainActivity : ComponentActivity() {
                 // Daily Streak Dialog
                 if (showDailyStreakDialog) {
                     DailyStreakDialog(
+                        mission = currentStreakMission,
+                        onStartMission = { mission ->
+                            showDailyStreakDialog = false
+                            when (mission.kind) {
+                                StreakMissionKind.COMPLETE_CHALLENGE -> {
+                                    val targetChallengeId = mission.challengeId
+                                    val alreadyOpen = currentOpenTab != null &&
+                                        challengeViewModel.getChallengeForUri(currentOpenTab.uri)?.id == targetChallengeId
+                                    if (!alreadyOpen && targetChallengeId != null) {
+                                        scope.launch {
+                                            val file = challengeViewModel.prepareChallengeFile(
+                                                challengeId = targetChallengeId,
+                                                workspaceDir = activeWorkspaceDir
+                                            )
+                                            if (file != null) {
+                                                viewModel.refreshTree()
+                                                viewModel.openFile(
+                                                    FileNode(
+                                                        uri = Uri.fromFile(file),
+                                                        name = file.name,
+                                                        isDirectory = false
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                StreakMissionKind.PLAY_GAME -> {
+                                    isArenaOpen = true
+                                    arenaViewModel.startChallenge(
+                                        gameType = mission.arenaGameType ?: ArenaGameType.SCHULTE_TABLE,
+                                        schulteGridSize = mission.schulteGridSize
+                                    )
+                                }
+                                StreakMissionKind.RUN_CODE -> {
+                                    val targetTab = currentOpenTab?.takeIf {
+                                        mission.targetFileName == null || it.name == mission.targetFileName
+                                    }
+                                    if (targetTab != null) {
+                                        saveIfNeededAndRun(targetTab)
+                                    } else if (mission.targetFilePath != null) {
+                                        val file = File(mission.targetFilePath)
+                                        if (file.exists()) {
+                                            val uri = Uri.fromFile(file)
+                                            viewModel.openFile(
+                                                FileNode(
+                                                    uri = uri,
+                                                    name = file.name,
+                                                    isDirectory = false
+                                                )
+                                            )
+                                            executeRunForTab(
+                                                EditorTab(
+                                                    uri = uri,
+                                                    name = file.name,
+                                                    content = ""
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
                         onDismiss = { showDailyStreakDialog = false }
                     )
                 }
@@ -1885,6 +2070,8 @@ class MainActivity : ComponentActivity() {
                 challengeRewardEvent?.let { reward ->
                     ChallengeSolvedDialog(
                         reward = reward,
+                        streakCount = streakState.streakCount,
+                        isStreakClaimedToday = streakState.isClaimedToday,
                         onBackToChallenges = {
                             challengeViewModel.dismissRewardEvent()
                             isDailyChallengesOpen = true
@@ -1941,6 +2128,19 @@ class MainActivity : ComponentActivity() {
                         state = updateState,
                         onOpenInBrowser = { url -> updateViewModel.openInBrowser(this@MainActivity, url) },
                         onDismiss = { postpone -> updateViewModel.dismissDialog(applicationContext, postpone) }
+                    )
+                }
+
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    StreakUnlockedToastBanner(
+                        event = activeStreakUnlockedBanner,
+                        onClick = {
+                            activeStreakUnlockedBanner = null
+                            showDailyStreakDialog = true
+                        }
                     )
                 }
             }

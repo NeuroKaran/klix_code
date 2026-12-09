@@ -456,6 +456,8 @@ fun ChallengeTrackerEditorCard(
 @Composable
 fun ChallengeSolvedDialog(
     reward: ChallengeRewardEvent,
+    streakCount: Int = 0,
+    isStreakClaimedToday: Boolean = false,
     onBackToChallenges: () -> Unit,
     onKeepCoding: () -> Unit
 ) {
@@ -526,6 +528,29 @@ fun ChallengeSolvedDialog(
                     color = KlixInkSecondary,
                     textAlign = TextAlign.Center
                 )
+
+                if (isStreakClaimedToday && streakCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (isDark) Color(0xFF2D2218) else Color(0xFFFFF3E0))
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_icon_flame),
+                            contentDescription = null,
+                            tint = Color(0xFFFF9800),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Day $streakCount Streak Saved!",
+                            style = KlixTypography.caption.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
+                            color = if (isDark) Color(0xFFFDE68A) else Color(0xFFC2410C)
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(2.dp))
 

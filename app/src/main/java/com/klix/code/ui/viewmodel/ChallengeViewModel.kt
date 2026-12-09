@@ -17,6 +17,7 @@ import com.klix.code.data.challenges.ChallengeRewardEvent
 import com.klix.code.data.challenges.ChallengeSubmissionRecord
 import com.klix.code.data.challenges.CodingChallenge
 import com.klix.code.data.sandbox.SandboxExecutionProvider
+import com.klix.code.data.stats.StreakActivityType
 import com.klix.code.data.stats.StreakManager
 import com.klix.code.widget.KlixWidgets
 import kotlinx.coroutines.CoroutineScope
@@ -159,10 +160,6 @@ class ChallengeViewModel @JvmOverloads constructor(
         scope.launch {
             _isVerifying.value = true
             try {
-                try {
-                    StreakManager.recordActivityRun(getApplication())
-                } catch (_: Exception) {}
-
                 val outcome = evaluator.evaluate(
                     challenge = challenge,
                     code = currentCode,
@@ -172,6 +169,21 @@ class ChallengeViewModel @JvmOverloads constructor(
                     runUserScriptFirst = true,
                     onOutputLine = onOutputLine
                 )
+
+                val didRunRealCode = !outcome.runtimeMissing
+                val didEditStarter = currentCode.trim() != challenge.starterCode.trim()
+                if (outcome.allPassed || (didRunRealCode && didEditStarter)) {
+                    try {
+                        StreakManager.recordActivityRun(
+                            context = getApplication(),
+                            activityType = if (outcome.allPassed) {
+                                StreakActivityType.CHALLENGE_COMPLETED
+                            } else {
+                                StreakActivityType.CODE_RUN
+                            }
+                        )
+                    } catch (_: Exception) {}
+                }
 
                 applyEvaluationOutcome(challenge, outcome)
                 onComplete?.invoke(outcome)
@@ -227,6 +239,14 @@ class ChallengeViewModel @JvmOverloads constructor(
                 runUserScriptFirst = false,
                 preCapturedRunResult = preCaptured
             )
+            if (!outcome.runtimeMissing && outcome.allPassed) {
+                try {
+                    StreakManager.recordActivityRun(
+                        context = getApplication(),
+                        activityType = StreakActivityType.CHALLENGE_COMPLETED
+                    )
+                } catch (_: Exception) {}
+            }
             applyEvaluationOutcome(matched, outcome)
             onComplete?.invoke(outcome)
         }

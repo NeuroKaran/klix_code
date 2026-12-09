@@ -372,6 +372,7 @@ fun FileTreeView(
                 streakCount = streakState.streakCount,
                 isClaimedToday = streakState.isClaimedToday,
                 weeklyActive = streakState.weeklyActive,
+                weeklyLabels = streakState.weeklyLabels,
                 todayIndex = streakState.todayIndex,
                 onClick = onOpenStreak,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)

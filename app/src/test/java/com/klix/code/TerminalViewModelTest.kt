@@ -2,14 +2,19 @@ package com.klix.code
 
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import com.klix.code.data.sandbox.PtySession
 import com.klix.code.data.sandbox.PtyTransport
 import com.klix.code.data.sandbox.SandboxExecutionProvider
 import com.klix.code.data.sandbox.SandboxManager
+import com.klix.code.data.stats.StreakManager
 import com.klix.code.data.workspace.SandboxWorkspace
 import com.klix.code.ui.components.terminal.TerminalTabUiHelper
 import com.klix.code.ui.terminal.TerminalViewModel
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyString
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -463,5 +468,34 @@ class TerminalViewModelTest {
 
         // Ephemeral buffers should not linger in active lines
         assertFalse(terminalViewModel.terminalLines.value.any { it.text.contains("secret_key_12345") })
+    }
+
+    @Test
+    fun testBuiltInClearAndHelpCommandsDoNotClaimStreak() {
+        val streakStorage = mutableMapOf<String, Any?>()
+        val mockPrefs = mock(SharedPreferences::class.java)
+        val mockEditor = mock(SharedPreferences.Editor::class.java)
+        `when`(mockApp.getSharedPreferences("klix_streak_prefs", Context.MODE_PRIVATE)).thenReturn(mockPrefs)
+        `when`(mockPrefs.edit()).thenReturn(mockEditor)
+        `when`(mockPrefs.getStringSet(anyString(), any())).thenAnswer { inv ->
+            @Suppress("UNCHECKED_CAST")
+            (streakStorage[inv.getArgument<String>(0)] as? Set<String>) ?: inv.getArgument<Set<String>?>(1)
+        }
+        `when`(mockPrefs.getInt(anyString(), anyInt())).thenAnswer { inv ->
+            (streakStorage[inv.getArgument<String>(0)] as? Int) ?: inv.getArgument<Int>(1)
+        }
+        `when`(mockEditor.putInt(anyString(), anyInt())).thenAnswer { inv ->
+            streakStorage[inv.getArgument<String>(0)] = inv.getArgument<Int>(1)
+            mockEditor
+        }
+        `when`(mockEditor.putStringSet(anyString(), any())).thenAnswer { inv ->
+            streakStorage[inv.getArgument<String>(0)] = inv.getArgument<Set<String>?>(1)
+            mockEditor
+        }
+
+        terminalViewModel.executeCommand("help")
+        terminalViewModel.executeCommand("clear")
+
+        assertFalse("Internal clear/help commands should not claim daily streak", StreakManager.isClaimedToday(mockApp))
     }
 }

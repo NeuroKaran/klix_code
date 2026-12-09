@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import com.klix.code.data.sandbox.SandboxExecutionProvider
 import com.klix.code.data.sandbox.SandboxManager
 import com.klix.code.data.workspace.SandboxWorkspace
+import com.klix.code.data.stats.StreakActivityType
 import com.klix.code.data.stats.StreakManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -378,9 +379,6 @@ class TerminalViewModel @JvmOverloads constructor(
     fun executeCommand(command: String, terminalId: String? = null) {
         val trimmed = command.trim()
         if (trimmed.isEmpty()) return
-        try {
-            StreakManager.recordActivityRun(getApplication())
-        } catch (_: Exception) {}
 
         val sessions = getCurrentSessions()
         val session = (if (terminalId != null) sessions.find { it.id == terminalId } else getActiveSession()) ?: return
@@ -496,6 +494,15 @@ class TerminalViewModel @JvmOverloads constructor(
                     workingDir = session.currentCwd
                 ) { chunk, isStdout ->
                     appendSessionOutput(session, chunk, isStdout)
+                }
+
+                if (session.executionProvider.isAvailable() && result.exitCode != 127) {
+                    try {
+                        StreakManager.recordActivityRun(
+                            context = getApplication(),
+                            activityType = StreakActivityType.CODE_RUN
+                        )
+                    } catch (_: Exception) {}
                 }
 
                 _completedCommands.tryEmit(

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,11 +36,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.klix.code.R
@@ -63,7 +70,7 @@ private val StreakActiveColor: Color
 
 /**
  * Compact Borderless Soft-Tonal Streak Pill Button for the TopAppBar.
- * Displays the flame and streak count, with a warm tonal fill and pulse when today's streak is ready to claim.
+ * Displays the flame and streak count, with a warm tonal fill and pulse while today's streak awaits action.
  */
 @Composable
 fun StreakPillButton(
@@ -151,9 +158,9 @@ fun StreakSidebarCard(
     weeklyActive: BooleanArray,
     todayIndex: Int,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    weeklyLabels: List<String> = listOf("M", "T", "W", "T", "F", "S", "S")
 ) {
-    val dayLabels = listOf("M", "T", "W", "T", "F", "S", "S")
     val isDark = LocalIsDarkTheme.current
 
     Box(
@@ -191,7 +198,7 @@ fun StreakSidebarCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Header row: "CODING STREAK" on left, "Active" pill on right
+                // Header row: "CODING STREAK" on left, status pill on right
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -214,18 +221,18 @@ fun StreakSidebarCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (isClaimedToday || streakCount > 0) "Active" else "Claim",
+                            text = if (isClaimedToday) "Active" else "1 Step",
                             style = com.klix.code.ui.theme.KlixTypography.codePill,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFB5FA36)
+                            color = if (!isClaimedToday && streakCount > 0) Color(0xFFFDE047) else Color(0xFFB5FA36)
                         )
                     }
                 }
 
                 // Title row: "3 Days Streak 🔥"
                 Text(
-                    text = "$streakCount Days Streak \uD83D\uDD25",
+                    text = "$streakCount ${if (streakCount == 1) "Day" else "Days"} Streak \uD83D\uDD25",
                     style = com.klix.code.ui.theme.KlixTypography.sheetHeader,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
@@ -235,52 +242,142 @@ fun StreakSidebarCard(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // 7-Column weekly strip (M T W T F S S) with #B5FA36 squircle checkmark boxes
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for (i in 0 until 7) {
-                        val isActive = if (i < weeklyActive.size) weeklyActive[i] else false
-                        val isToday = i == todayIndex
+                WeeklyStreakSquircleStrip(
+                    weeklyActive = weeklyActive,
+                    todayIndex = todayIndex,
+                    isClaimedToday = isClaimedToday,
+                    weeklyLabels = weeklyLabels,
+                    squircleSize = 34.dp
+                )
+            }
+        }
+    }
+}
 
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = dayLabels[i],
-                                style = com.klix.code.ui.theme.KlixTypography.codePill,
-                                fontSize = 12.sp,
-                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B)
-                            )
+/**
+ * Shared 7-column Monday..Sunday squircle streak indicator matching the bento card reference.
+ */
+@Composable
+fun WeeklyStreakSquircleStrip(
+    weeklyActive: BooleanArray,
+    todayIndex: Int,
+    isClaimedToday: Boolean,
+    modifier: Modifier = Modifier,
+    weeklyLabels: List<String> = listOf("M", "T", "W", "T", "F", "S", "S"),
+    squircleSize: Dp = 34.dp
+) {
+    val fallbackLabels = listOf("M", "T", "W", "T", "F", "S", "S")
+    val dayLabels = if (weeklyLabels.size == 7) weeklyLabels else fallbackLabels
+    val isDark = LocalIsDarkTheme.current
 
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(
-                                        if (isActive) Color(0xFFB5FA36)
-                                        else if (isDark) Color(0xFF2B3346)
-                                        else Color(0xFFBAC7DF)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isActive) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = Color(0xFF0C0D14),
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (i in 0 until 7) {
+            val isToday = i == todayIndex
+            val isPast = i < todayIndex
+            val isActive = if (isToday) {
+                isClaimedToday || (i < weeklyActive.size && weeklyActive[i])
+            } else {
+                i < weeklyActive.size && weeklyActive[i]
+            }
+            val isMissed = isPast && !isActive
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = dayLabels[i],
+                    style = com.klix.code.ui.theme.KlixTypography.codePill,
+                    fontSize = 12.sp,
+                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(squircleSize)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(
+                            when {
+                                isActive -> Color(0xFFB5FA36)
+                                isMissed -> Color.Transparent
+                                isDark -> Color(0xFF2B3346)
+                                else -> Color(0xFFBAC7DF)
                             }
-                        }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isActive) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = Color(0xFF0C0D14),
+                            modifier = Modifier.size(17.dp)
+                        )
+                    } else if (isMissed) {
+                        TapedCrossMark(
+                            isDark = isDark,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    } else if (isToday) {
+                        Box(
+                            modifier = Modifier
+                                .size(11.dp)
+                                .border(
+                                    width = 2.dp,
+                                    color = if (isDark) Color(0xFFB5FA36) else Color(0xFF0F172A),
+                                    shape = CircleShape
+                                )
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TapedCrossMark(
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val baseColor = if (isDark) Color(0xFF475569) else Color(0xFF2D2729)
+    val topTapeColor = if (isDark) Color(0xFF64748B) else Color(0xFF3E3538)
+    val seamColor = if (isDark) Color(0xFF94A3B8).copy(alpha = 0.45f) else Color(0xFFD97757).copy(alpha = 0.55f)
+
+    Canvas(modifier = modifier) {
+        val barWidth = size.width * 0.92f
+        val barHeight = size.height * 0.30f
+        val topLeft = Offset((size.width - barWidth) / 2f, (size.height - barHeight) / 2f)
+        val barSize = Size(barWidth, barHeight)
+        val radius = CornerRadius(barHeight * 0.38f, barHeight * 0.38f)
+
+        rotate(degrees = 45f) {
+            drawRoundRect(
+                color = baseColor,
+                topLeft = topLeft,
+                size = barSize,
+                cornerRadius = radius
+            )
+        }
+        rotate(degrees = -45f) {
+            drawRoundRect(
+                color = topTapeColor,
+                topLeft = topLeft,
+                size = barSize,
+                cornerRadius = radius
+            )
+            drawRoundRect(
+                color = seamColor,
+                topLeft = topLeft,
+                size = barSize,
+                cornerRadius = radius,
+                style = Stroke(width = 1.dp.toPx())
+            )
         }
     }
 }
