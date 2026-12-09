@@ -27,6 +27,11 @@ class KlixApplication : Application() {
 
         // Initialize sound design & subtle haptic feedback engine
         com.klix.code.ui.feedback.KlixFeedbackManager.init(this)
+
+        // Initialize smart re-engagement notifications
+        com.klix.code.notifications.KlixNotificationPreferences.init(this)
+        com.klix.code.notifications.KlixNotificationManager.ensureChannels(this)
+        com.klix.code.notifications.KlixNotificationScheduler.reschedule(this)
     }
 
     companion object {

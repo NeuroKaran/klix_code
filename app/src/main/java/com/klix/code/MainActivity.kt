@@ -10,10 +10,16 @@ import com.klix.code.ui.components.agent.KlixBuddyCompanionCard
 import com.klix.code.data.workspace.SandboxWorkspace
 import com.klix.code.ui.components.workspace.WorkspaceDropdownSelector
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import com.klix.code.notifications.KlixNotificationManager
+import com.klix.code.notifications.KlixNotificationPreferences
+import com.klix.code.notifications.KlixNotificationScheduler
+import com.klix.code.notifications.NotificationPrimingDialog
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -233,6 +239,13 @@ class MainActivity : ComponentActivity() {
 
     private fun parseWidgetIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra(KlixNotificationManager.EXTRA_FROM_NOTIFICATION, false)) {
+            KlixNotificationPreferences.recordNotificationTapped(applicationContext)
+            KlixTelemetry.recordBreadcrumb(
+                category = "notification",
+                message = "Opened app from notification: ${intent.getStringExtra(KlixNotificationManager.EXTRA_NOTIFICATION_COPY_ID) ?: "unknown"}"
+            )
+        }
         KlixTelemetry.recordBreadcrumb(
             category = "widget",
             message = "Widget intent action: ${intent.action}"
@@ -276,8 +289,12 @@ class MainActivity : ComponentActivity() {
         )
         ThemeManager.init(applicationContext)
         KlixFeedbackManager.init(applicationContext)
+        KlixNotificationPreferences.init(applicationContext)
+        KlixNotificationManager.ensureChannels(applicationContext)
         lifecycleScope.launch(Dispatchers.IO) {
             StreakManager.refresh(applicationContext)
+            KlixNotificationPreferences.recordAppOpened(applicationContext)
+            KlixNotificationScheduler.reschedule(applicationContext)
         }
         parseWidgetIntent(intent)
         KlixTelemetry.recordBreadcrumb(
@@ -428,11 +445,34 @@ class MainActivity : ComponentActivity() {
                 val arenaUiState by arenaViewModel.uiState.collectAsState()
 
                 val streakState by StreakManager.streakState.collectAsState()
+                val notifRuntimeState by KlixNotificationPreferences.runtimeState.collectAsState()
                 val installedTools by terminalViewModel.sandboxManager.installedTools.collectAsState()
                 var showDailyStreakDialog by rememberSaveable { mutableStateOf(false) }
                 var hasAutoPromptedStreakThisSession by rememberSaveable { mutableStateOf(false) }
                 var activeStreakUnlockedBanner by remember { mutableStateOf<StreakUnlockedEvent?>(null) }
+                var showNotificationPrimingDialog by rememberSaveable { mutableStateOf(false) }
                 var runnableWorkspaceFile by remember { mutableStateOf<File?>(null) }
+
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    KlixNotificationPreferences.markPrimingOutcome(applicationContext, declined = !granted)
+                    if (granted) {
+                        KlixNotificationPreferences.setEnabled(applicationContext, true)
+                        KlixNotificationScheduler.reschedule(applicationContext)
+                    }
+                }
+
+                val maybePromptNotificationPriming: () -> Unit = {
+                    if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        isOnboardingCompleted &&
+                        !notifRuntimeState.primingShown &&
+                        !KlixNotificationManager.hasSystemPermission(applicationContext)
+                    ) {
+                        showNotificationPrimingDialog = true
+                    }
+                }
 
                 val executeRunForTab: (EditorTab) -> Unit = { tab ->
                     val matchedChallenge = challengeViewModel.getChallengeForUri(tab.uri)
@@ -530,6 +570,7 @@ class MainActivity : ComponentActivity() {
                     if (activeStreakUnlockedBanner != null) {
                         delay(3400L)
                         activeStreakUnlockedBanner = null
+                        maybePromptNotificationPriming()
                     }
                 }
 
@@ -627,6 +668,8 @@ class MainActivity : ComponentActivity() {
                             updateViewModel.checkForUpdates(applicationContext, isManual = false)
                             StreakManager.refresh(applicationContext)
                             KlixWidgets.updateAll(applicationContext)
+                            KlixNotificationPreferences.recordAppOpened(applicationContext)
+                            KlixNotificationScheduler.reschedule(applicationContext)
                         }
                     }
                     this@MainActivity.lifecycle.addObserver(observer)
@@ -2083,6 +2126,28 @@ class MainActivity : ComponentActivity() {
                         },
                         onKeepCoding = {
                             challengeViewModel.dismissRewardEvent()
+                            maybePromptNotificationPriming()
+                        }
+                    )
+                }
+
+                if (showNotificationPrimingDialog) {
+                    NotificationPrimingDialog(
+                        streakCount = streakState.streakCount,
+                        onAllowReminders = {
+                            feedback.softTap()
+                            showNotificationPrimingDialog = false
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                KlixNotificationPreferences.markPrimingOutcome(applicationContext, declined = false)
+                                KlixNotificationScheduler.reschedule(applicationContext)
+                            }
+                        },
+                        onDecline = {
+                            feedback.sheetClose()
+                            showNotificationPrimingDialog = false
+                            KlixNotificationPreferences.markPrimingOutcome(applicationContext, declined = true)
                         }
                     )
                 }

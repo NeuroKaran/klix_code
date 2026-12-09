@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -106,6 +107,9 @@ import com.klix.code.data.agent.model.ProviderSettings
 import com.klix.code.data.arena.SchulteTableEngine
 import com.klix.code.data.sandbox.SandboxManager
 import com.klix.code.data.sandbox.SandboxStatus
+import com.klix.code.notifications.KlixNotificationManager
+import com.klix.code.notifications.KlixNotificationPreferences
+import com.klix.code.notifications.NotificationSettings
 import com.klix.code.ui.viewmodel.ArenaUiState
 import com.klix.code.ui.components.KlixFullScreenDialog
 import com.klix.code.ui.components.KlixPeekingMascotScaffold
@@ -140,7 +144,8 @@ private enum class SettingsDestination {
     PROFILE,
     AI_MODELS,
     LOCAL_SANDBOX,
-    SOUND_HAPTICS
+    SOUND_HAPTICS,
+    NOTIFICATIONS
 }
 
 /**
@@ -175,6 +180,7 @@ fun AgentSettingsDialog(
     val isDark = LocalIsDarkTheme.current
     val currentThemeMode by ThemeManager.themeMode.collectAsState()
     val feedbackSettings by KlixFeedbackManager.settings.collectAsState()
+    val notificationSettings by KlixNotificationPreferences.settings.collectAsState()
     val feedback = rememberKlixFeedback()
 
     var destination by remember { mutableStateOf(SettingsDestination.HUB) }
@@ -301,6 +307,8 @@ fun AgentSettingsDialog(
                             hasSandbox = sandboxManager != null && onRunCommandInTerminal != null,
                             currentThemeMode = currentThemeMode,
                             feedbackSettings = feedbackSettings,
+                            notificationSettings = notificationSettings,
+                            hasNotificationPermission = KlixNotificationManager.hasSystemPermission(context),
                             isAppearanceMenuExpanded = isAppearanceMenuExpanded,
                             onAppearanceMenuExpandedChange = { expanded ->
                                 if (expanded) feedback.softTap()
@@ -327,6 +335,10 @@ fun AgentSettingsDialog(
                             onOpenSoundHaptics = {
                                 feedback.sheetOpen()
                                 destination = SettingsDestination.SOUND_HAPTICS
+                            },
+                            onOpenNotifications = {
+                                feedback.sheetOpen()
+                                destination = SettingsDestination.NOTIFICATIONS
                             },
                             onReplayOnboarding = onReplayOnboarding?.let { replay ->
                                 {
@@ -451,6 +463,15 @@ fun AgentSettingsDialog(
                             onBack = { destination = SettingsDestination.HUB }
                         )
                     }
+
+                    SettingsDestination.NOTIFICATIONS -> {
+                        NotificationsSettingsPanel(
+                            streakCount = streakCount,
+                            arenaPoints = arenaUiState?.rankings?.stats?.totalArenaPoints ?: 0,
+                            preferredLanguage = profileLanguageInput,
+                            onBack = { destination = SettingsDestination.HUB }
+                        )
+                    }
                 }
             }
         }
@@ -468,6 +489,8 @@ private fun SettingsHubPanel(
     hasSandbox: Boolean,
     currentThemeMode: ThemeMode,
     feedbackSettings: KlixFeedbackSettings,
+    notificationSettings: NotificationSettings,
+    hasNotificationPermission: Boolean,
     isAppearanceMenuExpanded: Boolean,
     onAppearanceMenuExpandedChange: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
@@ -475,6 +498,7 @@ private fun SettingsHubPanel(
     onOpenAiModels: () -> Unit,
     onOpenLocalSandbox: () -> Unit,
     onOpenSoundHaptics: () -> Unit,
+    onOpenNotifications: () -> Unit,
     onReplayOnboarding: (() -> Unit)?,
     onApplyAndClose: () -> Unit,
     isDark: Boolean
@@ -638,6 +662,35 @@ private fun SettingsHubPanel(
                     )
                 },
                 onClick = onOpenSoundHaptics
+            )
+
+            // Tile 5: Klix Bot Nudges (Notifications)
+            val nowMs = System.currentTimeMillis()
+            val isSnoozed = notificationSettings.snoozedUntilMs > nowMs
+            val notifActive = hasNotificationPermission && notificationSettings.enabled && !isSnoozed
+            val notifBadge = when {
+                !hasNotificationPermission -> "OS Off"
+                !notificationSettings.enabled -> "Paused"
+                isSnoozed -> "Chilling"
+                else -> notificationSettings.cadence.badgeLabel
+            }
+            SettingsBentoTile(
+                title = "Klix Bot Nudges",
+                subtitle = "${notificationSettings.tone.displayName} • ${notificationSettings.cadence.displayName}",
+                badgeText = notifBadge,
+                badgeIsPositive = notifActive,
+                badgePositiveBg = if (isDark) Color(0xFF2A3626) else Color(0xFFE2F9C8),
+                badgePositiveText = if (isDark) Color(0xFFD5FB66) else Color(0xFF3F6212),
+                iconContainerColor = if (isDark) Color(0xFF332615) else Color(0xFFFEF3C7),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        tint = if (isDark) Color(0xFFFCD34D) else Color(0xFFB45309),
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                onClick = onOpenNotifications
             )
 
             // Tile 5: Onboarding Flow

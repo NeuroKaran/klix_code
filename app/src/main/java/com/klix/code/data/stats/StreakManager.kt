@@ -2,6 +2,8 @@ package com.klix.code.data.stats
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.klix.code.notifications.KlixNotificationManager
+import com.klix.code.notifications.KlixNotificationScheduler
 import com.klix.code.widget.KlixWidgets
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -139,6 +141,11 @@ object StreakManager {
 
         refresh(context)
         KlixWidgets.updateAll(context)
+        try {
+            KlixNotificationManager.cancelActiveNotifications(context)
+            KlixNotificationScheduler.reschedule(context)
+        } catch (_: Throwable) {
+        }
 
         if (!wasClaimedBefore) {
             _streakUnlockedEvents.tryEmit(

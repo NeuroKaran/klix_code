@@ -576,7 +576,7 @@ fun SoundHapticsSettingsPanel(
 }
 
 @Composable
-private fun KlixTonalSwitch(
+internal fun KlixTonalSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
