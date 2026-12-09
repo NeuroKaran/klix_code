@@ -1,141 +1,153 @@
-# Klix Code (v0.4.0+) — Official UI/UX Design System (`Design.md`)
+# Klix Code (v0.6.5) — Official UI/UX Design System (`Design.md`)
 
-> **Design Style Name**: **Borderless Soft-Tonal Bento UI** *(Cozy Tactile Neo-Bento)*
-> **Target Stack**: Kotlin + Jetpack Compose (Material 3)
-> **Core Rule**: Zero `1.dp` outline borders on buttons or inner cards. Visual hierarchy is achieved purely through layered tonal surfaces, generous `22.dp–28.dp` corner radii, full-pill CTAs, expressive typography, and real 2D Klix Bot mascot assets.
+> **Design Style Name**: **Soft-Tonal Bento UI** *(Cozy Tactile Neo-Bento)*
+> **Target Stack**: Kotlin + Jetpack Compose (Material 3) + Jetpack Glance
+> **Core Rule**: Layered soft-tonal surfaces (`bgRootGradient` → `surfaceSheet` → `surfaceBentoGroup` → `surfaceCardItem`), generous `22.dp–28.dp` corner radii, full-pill CTAs, subtle hairline/specular borders (`KlixBorderHairline` / `glassBorder`) only where elevation needs separation, expressive typography, tactile audio/haptics, and real 2D Klix Bot mascot assets.
 
 ---
 
 ## 1. Strict Visual & Engineering Rules
 
 1. **Preserve Business Logic & Zero Mock Data**:
-   - Keep all existing ViewModel `StateFlow`s, coroutine scopes, `libproot.so` / `SandboxManager` bridges, Sora Editor bindings, Android Keystore encryption, and `agent_sessions.json` persistence intact.
-   - All onboarding and settings actions MUST execute real operations (real Alpine RootFS & `apk add` provisioning, real Keystore key storage, real `DataStore` persistence)—never static or mocked states.
-2. **Borderless Soft-Tonal Surfaces (Zero Outlines)**:
-   - Do **not** add `1.dp` grey/colored strokes around buttons, provider pills, or Bento cards. Use soft tonal surface contrast (`bgRootGradient` → `surfaceSheet` → `surfaceBentoGroup` → `surfaceCardItem`) and soft tonal destructive fills (`#FEE2E2` with `#DC2626` ink in Light mode).
-3. **Zero Emojis — 100% Vector Tech Logos & 1.5dp Stroke Icons**:
+   - Keep all existing ViewModel `StateFlow`s (`AgentViewModel`, `ArenaViewModel`, `ChallengeViewModel`, `EditorViewModel`, `TerminalViewModel`, `OnboardingViewModel`, `UpdateViewModel`), coroutine scopes, `libproot.so` / `SandboxManager` / `PtyBridge` bridges, Sora Editor bindings, Android Keystore encryption (`KeyManager`), `StreakManager`, `ChallengeRepository`, `ArenaStatsRepository`, and `agent_sessions.json` persistence intact.
+   - All onboarding, sandbox, challenge, duel, and settings actions MUST execute real operations (real Alpine RootFS & `apk add` provisioning, real Keystore key storage, real `DataStore` / `SharedPreferences` persistence)—never static or mocked states.
+2. **Soft-Tonal Surfaces & Hairline Discipline**:
+   - Avoid heavy opaque strokes around buttons or inner Bento items. Achieve hierarchy through layered tonal surface contrast (`bgRootGradient` → `surfaceSheet` → `surfaceBentoGroup` → `surfaceCardItem`), soft shadows, and subtle `1.dp` `KlixBorderHairline` / `glassBorder` rim highlights where elevated sheets meet root gradients.
+3. **Zero Emojis — 100% Vector Tech Logos & Custom Vector Icons**:
    - Never use system Unicode emojis (`🐍`, `🐧`, `🧠`, `💡`, `✨`, `🚀`, `🛠️`, `📁`).
-   - Use official vector drawables (`R.drawable.ic_logo_*`) for **Google Gemini**, **Anthropic Claude**, **OpenAI**, **OpenRouter**, **Kotlin**, **Python**, **Node.js**, **Git**, **C++**, and **Alpine Linux**, paired with `1.5.dp` monochromatic Lucide/Material vector icons (only the daily streak badge uses a flame icon).
+   - Use official vector drawables (`R.drawable.ic_logo_*`) for **Google Gemini** (`ic_logo_gemini`), **Anthropic Claude** (`ic_logo_claude`), **OpenAI** (`ic_logo_openai`), **OpenRouter** (`ic_logo_openrouter`), **Kotlin** (`ic_logo_kotlin`), **Python** (`ic_logo_python`), **Node.js** (`ic_logo_nodejs`), **Git** (`ic_logo_git`), **C++** (`ic_logo_cpp`), and **Alpine Linux** (`ic_logo_alpine`).
+   - Pair with monochromatic custom vector icons (`ic_icon_home`, `ic_icon_agent`, `ic_icon_terminal_prompt`, `ic_icon_settings`, `ic_icon_menu`, `ic_icon_folder`, `ic_icon_flame`, `ic_icon_play`, `ic_icon_save`, `ic_icon_swords`, `ic_icon_layers`, `ic_icon_search_code`, `ic_icon_test_tube`, `ic_icon_shield_check`, `ic_icon_git_branch`, `ic_icon_wrench`, `ic_icon_book_open`, `ic_icon_cpu`, `ic_icon_more_vert`, `ic_arena_trophy`, `ic_arena_block_memory`, `ic_arena_schulte`, `ic_arena_bolt`).
 4. **No Hand-Drawn Mascot SVGs**:
-   - Never draw the Klix Bot mascot using custom `Canvas` or `ImageVector` paths. Always render the real PNG / WebP / MP4 assets (`mascot_typing`, `mascot_peeking`, `mascot_running_terminal`, `mascot_streak_fire`, `mascot_waving`, `klix_welcome_celebration_light/dark`).
+   - Never draw the Klix Bot mascot using custom `Canvas` or `ImageVector` paths. Always render the real PNG assets in `app/src/main/res/drawable*`:
+     - **In-App Mascots**: `mascot_typing`, `mascot_peeking`, `mascot_running_terminal`, `mascot_streak_fire`, `mascot_waving`, `mascot_coding_laptop`, `mascot_celebration`, `mascot_corner_headphones`.
+     - **Widget Mascots (12 States)**: `klix_mascot_01_wave` through `klix_mascot_12_chill_shades`, paired with `widget_bg_01_start_sunburst` through `widget_bg_12_saved_chill_sun`.
 
 ---
 
-## 2. Color & Background Gradient Tokens (`KlixThemeTokens.kt`)
+## 2. Color & Background Gradient Tokens (`KlixThemeTokens.kt` & `KlixOnboardingTheme.kt`)
 
-### Background Gradients (Unified Across All Screens & Onboarding)
+### Background Gradients
 
-| Gradient Token | Light Theme (`Brush.verticalGradient`) | Dark Theme (`Brush.verticalGradient`) | Usage |
+| Gradient Token | Light Theme (`Brush.verticalGradient` / `linearGradient`) | Dark Theme (`Brush.verticalGradient` / `linearGradient`) | Usage |
 | :--- | :--- | :--- | :--- |
-| `bgRootGradient` | `#D8EEFE` (0%) → `#E8FBF3` (48%) → `#F6F9FC` (100%) | `#0B0E1A` (0%) → `#141933` (48%) → `#121521` (100%) | Root screen background behind all onboarding pages, drawers, and elevated sheets |
-| `ambientOrbAccent` | `#D5FB66` (16% alpha) & `#7DD3FC` (14% alpha) | `#D5FB66` (10% alpha) & `#6366F1` (16% alpha) | 2 slow-drifting blurred radial orbs behind `bgRootGradient` |
-| `surfaceMacroTint` | `LinearGradient(#E2F9C8 -> #D4F5E9)` | `LinearGradient(#16302B -> #1E2638)` | `Custom Macros` & `Thinking / Alpine` hero card tint |
+| `bgRootGradient` (`KlixThemeTokens.kt`) | `#7AE8D1` → `#A9F1E1` → `#D5F7EE` → `#EDF6FC` → `#F8FBFF` | `#104338` → `#0E2B2D` → `#0E1B2B` → `#06080E` | Root screen background behind Home, Agent, Settings, Challenges, Arena, and elevated sheets |
+| `OnboardingColors.backgroundGradient` | `#8FD2FE` → `#C5F6E6` → `#F8FBFF` | `#0E2452` → `#103C3E` → `#070A12` | 4-page onboarding flow with drifting ambient radial orbs |
+| `surfaceMacroTint` | `LinearGradient(#E2F9C8 -> #D4F5E9)` | `LinearGradient(#16302B -> #1E2638)` | `Custom Macros` & hero feature card tint |
 | `streakCardGradient` | `LinearGradient(#FFB36B -> #D4F87A -> #7CE8C8)` | `LinearGradient(#9A521E -> #4E6E24 -> #2B5836)` | `Daily Streak` hero card background |
 
-### Surface, Ink & Tonal Button Tokens
+### Surface, Ink & Border Tokens (`KlixPalette`)
 
 | Token Name | Light Theme Value | Dark Theme Value | Usage |
 | :--- | :--- | :--- | :--- |
-| `surfaceSheet` | `#F6F9FC` | `#121521` | Elevated modal cards & peeking bottom sheets (`28.dp` radius, `0.dp` border) |
-| `surfaceBentoGroup` | `#E7EEF5` | `#1B2030` | Grouped Bento containers (`App Theme`, `Active AI Provider`, `Quick Mentions`, file context box) |
+| `surfaceSheet` | `#F4F8FB` (96% alpha `0xF5F4F8FB`) | `#121521` (96% alpha `0xF5121521`) | Elevated modal cards & peeking bottom sheets (`28.dp` top radius) |
+| `surfaceBentoGroup` | `#E6EEF6` | `#1B2030` | Grouped Bento containers (`App Theme`, `Active AI Provider`, `Quick Mentions`, file context box) |
 | `surfaceCardItem` | `#FFFFFF` | `#23293D` | Unselected tiles, provider pills, workspace rows, prompt pills |
-| `accentLime` | `#D5FB66` | `#D5FB66` | Active selection fill (`Google Gemini`, `Light`, `Python 3`), `+ TERM` pill, `v0.4.0` / `ACTIVE` badges, onboarding Page 2–3 CTA |
-| `obsidianInk` | `#0C0D14` | `#0C0D14` | Text/icon color on `#D5FB66` surfaces; primary pill CTA & inline headline pill fill in Light Mode |
-| `primaryCtaBg` | `#0C0D14` (Editorial CTA) / `#D5FB66` (Sheet CTA) | `#D5FB66` | Full-width `56.dp` pill CTAs (`Get Started »`, `Let's Ship Something »`, `Save & Close`, `Apply & Close`) |
-| `primaryCtaFg` | `#FFFFFF` (on `#0C0D14`) / `#0C0D14` (on `#D5FB66`) | `#0C0D14` | Label & icon tint inside primary CTAs |
-| `secondaryTonalBg` | `#E7EEF5` | `#1B2030` | Borderless secondary actions (`I'll Code Offline First`, `Try Offline Mode First`) |
-| `destructiveTonalBg` | `#FEE2E2` | `#3B181E` | Borderless destructive tonal pill (`Close Without Saving`) |
-| `destructiveTonalFg` | `#DC2626` | `#FCA5A5` | Crimson text & `X` icon inside destructive tonal pill |
-| `trustVaultBg` | `#E6F7ED` | `#122923` | `100% On-Device Keystore Vault` trust card |
-| `trustVaultFg` | `#14532D` | `#86EFAC` | Text & shield icon inside trust card |
-| `inkPrimary` | `#0C0D14` | `#F8FAFC` | Display headlines, card titles, primary labels |
-| `inkSecondary` | `#475569` | `#94A3B8` | Subtitles, descriptions, inactive tabs, `Skip` / `Keep Editing` |
-| `inkMuted` | `#64748B` | `#64748B` | Status bar metadata, line numbers, progress dot inactive state |
+| `primaryCtaBg` | `#0C0D14` | `#D5FB66` | Full-width `54.dp` pill CTAs (`KlixPrimaryPillButton`) |
+| `primaryCtaText` | `#FFFFFF` | `#0C0D14` | Label & icon tint inside primary CTAs |
+| `accentLime` | `#D5FB66` | `#D5FB66` | Active selection fill, floating dock active pill, `Solve Now` CTA, badges |
+| `accentLimeText` | `#4D7C0F` | `#0C0D14` | High-contrast text/icon tint paired with lime accents |
+| `inkPrimary` | `#0F172A` | `#F8FAFC` | Display headlines, card titles, primary labels |
+| `inkSecondary` | `#475569` | `#94A3B8` | Subtitles, descriptions, inactive tabs, secondary labels |
+| `borderHairline` | `#CBD5E1` (60% alpha `0x99CBD5E1`) | `#2E364F` (80% alpha `0xCC2E364F`) | Subtle `1.dp` hairline rim on elevated sheets & Bento surfaces |
+| `borderActiveLime` | `#84CC16` | `#D5FB66` | Active selection border accent |
+| `trustVaultBg` / `trustVaultInk` (`OnboardingColors`) | `#E6F7ED` / `#14532D` | `#122923` / `#86EFAC` | `100% On-Device Keystore Vault` trust card |
 
 ---
 
-## 3. Commercial-Free Typography (`KlixTypography.kt`)
+## 3. Commercial-Free Typography (`KlixTypography.kt` & `Type.kt`)
 
-Bundle all three **SIL Open Font License 1.1** font families in `app/src/main/res/font/`:
-- **Display & Headlines**: **Bricolage Grotesque** (`ExtraBold 800`, `Bold 700`) — expressive, witty editorial curves with tight tracking.
-- **UI Body, Cards & Buttons**: **Plus Jakarta Sans** (`Medium 500`, `SemiBold 600`, `Bold 700`) — clean, soothing readability.
-- **Code, Filenames & CLI Tags**: **JetBrains Mono** (`Medium 500`, `SemiBold 600`) — `1.54x` line-height ratio.
+All three **SIL Open Font License 1.1** font families are bundled in `app/src/main/res/font/`:
+- **Display & Headlines**: `bricolage_grotesque.ttf` (**Bricolage Grotesque**, Light–Black) — expressive editorial curves with tight tracking.
+- **UI Body, Cards & Buttons**: `plus_jakarta_sans.ttf` (**Plus Jakarta Sans**, Light–ExtraBold) — clean, soothing readability.
+- **Code, Filenames & CLI Tags**: `jetbrains_mono.ttf` (**JetBrains Mono**, Light–ExtraBold) — developer monospace for editor, terminal, and tags.
 
-| Style Token | Font Family | Size | Line Height | Weight | Letter Spacing | Usage |
+| Style Token (`KlixTypography`) | Font Family | Size | Line Height | Weight | Letter Spacing | Usage |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `heroDisplay` | Bricolage Grotesque | `32.sp–34.sp` | `38.sp` | `ExtraBold (800)` | `-0.8.sp` | Onboarding Page 1 & Page 4 headlines (`Still Carrying A Brick?`, `Excuses Deleted.`) |
-| `sheetHeadline` | Bricolage Grotesque | `26.sp–28.sp` | `32.sp` | `ExtraBold (800)` | `-0.6.sp` | Onboarding Page 2–3 & modal headlines (`Phones Can't Compile?`, `Unsaved Changes`) |
-| `screenTitle` | Bricolage Grotesque | `24.sp` | `30.sp` | `ExtraBold (800)` | `-0.5.sp` | `Settings`, `Klix AI Agent`, `Local Sandbox`, `Linux Terminal`, `Slash Commands` |
-| `sheetHeader` | Bricolage Grotesque | `20.sp` | `26.sp` | `Bold (700)` | `-0.3.sp` | `Chat History`, `7 Days Streak`, `Alpine Linux Active`, `Klix AI Sessions` |
-| `sectionHeader` | Bricolage Grotesque | `16.5.sp` | `22.sp` | `Bold (700)` | `-0.2.sp` | `App Theme`, `Active AI Provider`, `Recent Workspaces`, `Pre-Configured Toolchains` |
-| `cardTitle` | Plus Jakarta Sans | `15.sp` | `20.sp` | `Bold (700)` | `-0.15.sp` | Toolchain tiles, AI provider rows, session items |
-| `bodyPrimary` | Plus Jakarta Sans | `14.sp–15.sp` | `20.sp` | `SemiBold (600)` | `0.sp` | Subtitles, pill CTA labels, action rows |
+| `displayHero` | Bricolage Grotesque | `32.sp` | `38.sp` | `ExtraBold (800)` | `-0.8.sp` | Onboarding headlines & hero displays |
+| `statCounter` | Bricolage Grotesque | `28.sp` | `32.sp` | `ExtraBold (800)` | `-0.5.sp` | Streak counts, challenge points, duel timers |
+| `screenTitle` | Bricolage Grotesque | `24.sp` | `30.sp` | `ExtraBold (800)` | `-0.5.sp` | `Settings`, `Klix AI Agent`, `Local Sandbox`, `Slash Commands`, `Arena` |
+| `sheetHeader` | Bricolage Grotesque | `20.sp` | `26.sp` | `Bold (700)` | `-0.3.sp` | Sheet titles, `Chat History`, `Alpine Linux Active`, `Klix AI Sessions` |
+| `sectionHeader` | Bricolage Grotesque | `16.5.sp` | `22.sp` | `Bold (700)` | `-0.2.sp` | `Recent Workspaces`, `App Theme`, `Active AI Provider`, `Pre-Configured Toolchains` |
+| `cardTitle` | Plus Jakarta Sans | `15.sp` | `20.sp` | `Bold (700)` | `-0.15.sp` | Toolchain tiles, AI provider rows, workspace rows, challenge cards |
+| `buttonText` | Plus Jakarta Sans | `15.sp` | `20.sp` | `Bold (700)` | `-0.15.sp` | Full-pill CTA labels |
+| `bodyPrimary` | Plus Jakarta Sans | `14.sp` | `20.sp` | `SemiBold (600)` | `0.sp` | Subtitles, pill CTA labels, action rows |
 | `bodySecondary` | Plus Jakarta Sans | `12.5.sp` | `17.5.sp` | `Medium (500)` | `0.1.sp` | Helper descriptions, status subtitles |
 | `caption` | Plus Jakarta Sans | `11.sp` | `15.sp` | `Medium (500)` | `0.15.sp` | Timestamps, footnotes, muted descriptors |
 | `codeEditor` | JetBrains Mono | `13.sp` | `20.sp` | `Medium (500)` | `0.sp` | Sora Code Editor & Alpine Linux terminal output |
-| `codePill` | JetBrains Mono | `11.5.sp–12.sp` | `16.sp` | `SemiBold (600)` | `-0.1.sp` | Package commands (`python3 • pip`), `/slash` tags, filenames (`hi.py`) |
+| `codePill` | JetBrains Mono | `12.sp` | `16.sp` | `SemiBold (600)` | `-0.1.sp` | Package tags, `/slash` commands, filenames |
 
 ---
 
-## 4. Shared Reusable Components (`KlixComponents.kt`)
+## 4. Shared Reusable Components (`KlixComponents.kt`, `FloatingNavDock.kt`, `GlassComponents.kt`)
 
-1. **`KlixEditorialHeadlineWithPill`**:
-   - Renders `Bricolage Grotesque ExtraBold` text with an embedded `#0C0D14` pill containing a `#D5FB66` circular icon badge (`</>`, `→`, `✦`) and `#D5FB66` text (used on Onboarding Page 1).
+1. **`KlixFullScreenDialog`**:
+   - Non-floating `ComponentDialog` (`Theme_KlixCode_FullScreenDialog`) extending edge-to-edge behind status bar, display cutout, and navigation bar with `SOFT_INPUT_ADJUST_RESIZE` and dynamic system bar icon contrast.
 2. **`KlixPeekingMascotScaffold`**:
-   - Used on **Settings**, **Klix AI Agent**, **Slash Commands**, **Onboarding Pages 2 & 3**, and **Unsaved Changes** dialogs.
-   - Positions `mascot_peeking.png` centered so its paws overlap the top edge of the `28.dp` rounded `surfaceSheet` with a centered `36.dp x 4.dp` drag-handle pill.
-3. **`KlixPrimaryPillButton` & `KlixTonalPillButton`**:
-   - `54.dp–56.dp` height, `RoundedCornerShape(50)`, `0.dp` border.
-   - Supports solid `#0C0D14` (with optional right-aligned `»` arrows), solid `#D5FB66`, neutral `#E7EEF5`, and destructive `#FEE2E2` tonal variants.
-4. **`KlixFloatingBottomDock`**:
-   - Floating `#121521` pill bar (`height = 64.dp`, `RoundedCornerShape(32.dp)`) with `#D5FB66` active pill highlight across `Home`, `Agent`, `Terminal`, and `Settings`.
+   - Used on **Settings**, **Klix AI Agent**, and **Slash Commands**.
+   - Renders a `170.dp` `KlixBgRootGradient` header with `title` or custom `topBar`, positions `mascot_peeking` (`135.dp x 75.dp`, `offset(y = 12.dp)`) overlapping the `28.dp` top-rounded `KlixSurfaceSheet` (`1.dp` `KlixBorderHairline`), and draws a centered `36.dp x 4.dp` drag-handle pill.
+3. **`KlixPrimaryPillButton`**:
+   - Full-width `54.dp` height `CircleShape` button using `KlixPrimaryCtaBg` / `KlixPrimaryCtaText`, `pressEffect(0.96f)`, optional `leadingIcon`, and `KlixFeedbackEvent` integration.
+4. **`KlixFloatingBottomDock` & `FloatingNavDock`**:
+   - Floating pill bar (`height = 64.dp`, `RoundedCornerShape(32.dp)`, `#121521` surface) with `#D5FB66` active pill highlight across 4 `NavTab` destinations: `HOME` (`Home`), `AGENT` (`Agent`), `TERMINAL` (`Terminal`), and `SETTINGS` (`Settings`).
+   - `FloatingNavDock` provides an alternate `GlassSurfacePillColor` + `glassBorder` variant.
+5. **`GlassSurface`, `GlassCard`, `GlassButton`, `GlassIconButton` (`ui/components/glass/`)**:
+   - Modular rounded containers (`24.dp` default radius) with specular `glassBorder` rim lighting and `pressEffect` spring physics.
 
 ---
 
-## 5. Motion Choreography (Subtle & Native Compose)
+## 5. Motion, Sound & Haptics Choreography (`KlixFeedbackManager.kt`, `GlassModifiers.kt`)
 
-- **Ambient Background**: 2 soft blurred radial orbs drifting on `rememberInfiniteTransition` (`tween(9000, LinearEasing)`).
-- **Page Transitions**: `HorizontalPager` using `Modifier.graphicsLayer` for smooth crossfade (`alpha = 1f - abs(offset) * 0.35f`) and subtle mascot parallax (`translationX = offset * 24.dp.toPx()`).
-- **Slide-Up Card Entrance**: Sheets slide upward `28.dp -> 0.dp` (`tween(380, FastOutSlowInEasing)`) with a `55ms` stagger across inner Bento items.
-- **Tap Physics**: `animateFloatAsState` press scale (`0.96f -> 1f`, `spring(0.65f, 400f)`) + `animateColorAsState` morph to `#D5FB66`.
-- **Progress Dots**: `animateDpAsState` elongating active dot from `8.dp` to `26.dp`.
+- **Ambient & Onboarding Motion**:
+  - `DriftingAmbientBackground`: soft blurred radial orbs drifting via `rememberInfiniteTransition`.
+  - `HorizontalPager` (Onboarding & Daily Challenges): `graphicsLayer` crossfade/scale and subtle mascot parallax.
+  - `CornerBurstStar`: rotating multi-point starbursts (`28000ms` infinite loop) on Onboarding Page 4.
+  - **Tap Physics**: `pressEffect(...)` (`animateFloatAsState` press scale) + `animateColorAsState` morph to `#D5FB66` (`200ms–220ms`).
+- **Tactile Sound & Haptics System (`ui/feedback/`)**:
+  - Backed by `KlixFeedbackManager`, `KlixSoundPlayer` (18 `.wav` assets in `app/src/main/res/raw/`), and `KlixHapticEngine` (`HapticStrength`: `WHISPER` `0.55f`, `SOFT` `0.80f`, `CRISP` `1.0f`).
+  - `FeedbackAudioMath` handles perceptual gain curves, subtle pitch jitter (`pitchJitter`), and per-event `minIntervalMs` throttling across UI taps (`SOFT_TAP`, `NAV_TAB`, `TOGGLE_ON/OFF`), mechanical keyboard ticks (`MECH_KEY`, `MECH_SPACE`, `MECH_ENTER`, `MECH_BACKSPACE`), Agent events (`AGENT_SEND`, `AGENT_REPLY`), and Arena/Streak events (`COUNTDOWN_TICK`, `ARENA_GO`, `MEMORY_REVEAL`, `ROUND_CLEAR`, `CELEBRATION`, `GAME_LOSS`).
 
 ---
 
-## 6. Onboarding Flow (4 Pages — Storytelling + Real Wiring)
+## 6. Onboarding Flow (`ui/onboarding/` — 4 Pages + Real Wiring)
 
-1. **Page 1 — Open Editorial Hook (`mascot_typing.png`)**:
+1. **Page 1 — Open Editorial Hook (`OnboardingPage1.kt`, `mascot_typing`)**:
    - Headline: `Still Carrying` `[ </> A Brick? ]` `Just To Code?`
-   - Subtitle: `Your laptop is still booting. Meanwhile, your pocket already runs real Linux and AI.`
-   - CTA: `Prove Me Wrong »` (`#0C0D14` pill) + top-right `Skip`.
-2. **Page 2 — Peeking-Mascot Bento Sheet (`mascot_peeking.png` + Real Alpine Setup)**:
+   - Floating mascot (`0.dp -> -7.dp` idle loop) + `Skip` top-right action.
+2. **Page 2 — Peeking-Mascot Bento Sheet (`OnboardingPage2.kt`, `mascot_peeking` + Real Alpine Setup)**:
    - Headline: `Phones Can't Compile?`
-   - Subtitle: `Cute assumption. Pick your real toolchains—installed locally, no root needed.`
-   - 2x2 Borderless Grid: `Web & APIs` (`Python • Node.js`, selected `#D5FB66`), `Android Apps` (`Kotlin • Compose`), `DSA & Practice` (`C++`), `AI Workflows` (`Agents • /slash`).
-   - CTA: `Install & Continue →` (`#D5FB66` pill, bound to real `StateFlow<SandboxInstallState>`).
-3. **Page 3 — Peeking-Mascot Bento Sheet (`mascot_peeking.png` + Real Keystore Vault)**:
-   - Headline: `Paying Rent For Your Own AI?`
-   - Subtitle: `Plug in your own key. Encrypted locally on-device—zero proxy, zero middleman tax.`
-   - 3 Stacked Borderless Pills: `Google Gemini` (`#D5FB66` + `Selected`), `Anthropic Claude` (`Add Key`), `OpenAI` (`Add Key`) + expandable inline API key input.
-   - Trust Card (`#E6F7ED`): `100% On-Device Keystore Vault` / `AES-256 encrypted locally. Zero server proxy or telemetry.`
-   - CTAs: `Connect My Key →` (`#D5FB66`) + `I'll Code Offline First` (`#E7EEF5`).
-4. **Page 4 — Open Editorial Welcome (`klix_welcome_celebration_light/dark.webp` or `.mp4`)**:
-   - Looping mascot celebration video/WebP with minimal sky-blue & lime/emerald corner bursts.
-   - Headline: `Excuses Deleted.`
-   - Subtitle: `No desk? No laptop? No problem. Small steps build big things—your pocket studio is live.`
-   - CTA: `Let's Ship Something »` (`#0C0D14` pill).
+   - 2x2 toolchain grid bound to real `StateFlow<SandboxInstallState>` (`DownloadingRootFs`, `ExtractingRootFs`, `InstallingPackages`).
+3. **Page 3 — Peeking-Mascot Bento Sheet (`OnboardingPage3.kt`, `mascot_peeking` + Real Keystore Vault)**:
+   - Headline: `Paying Rent [ AI Copilot ✦ ] For Your Own AI?`
+   - Stacked provider pills (`ModelProvider`: Google Gemini, Anthropic Claude, OpenAI, OpenRouter) + `ApiKeyInputDialog` + `TrustVaultCard` (`#E6F7ED` / `#122923`).
+4. **Page 4 — Open Editorial Celebration (`OnboardingPage4.kt`, `mascot_celebration`)**:
+   - Floating `mascot_celebration` framed by rotating `CornerBurstStar` accents in sky-blue (`#38BDF8`/`#60A5FA`) and lime (`#D5FB66`/`#84CC16`).
 
 ---
 
-## 7. Core App Screens & Dialogs (9 Screens + Modals)
+## 7. Core App Screens, Arenas, Modals & Widgets
 
-- **Screen 1 — Sandbox Workspace Home**: Greeting + `🔥 7` streak pill, Mascot Hero Bento Card (`mascot_coding_laptop`, `Thinking: 4K`, `Alpine: Ready`), Recent Workspaces (`orbit-ui`, `palindrome.py`, `study-buddy`), and `KlixFloatingBottomDock`.
-- **Screen 2 — Settings Modal**: `KlixPeekingMascotScaffold(title = "Settings")`, `App Theme` (`Light`, `Dark`, `System`), `Active AI Provider` (`Google Gemini`, `Anthropic Claude`, `OpenAI`, `OpenRouter / Groq`), `Apply & Close`.
-- **Screen 3 — Klix AI Agent**: `KlixPeekingMascotScaffold`, `Chat 1 ▾`, `Quick Mentions & Model`, `What shall we do?` prompt pills, floating composer with `/` and `@`.
-- **Screen 4 — Local Sandbox & Toolchains**: `Alpine Linux Active` hero card (`mascot_running_terminal`), 2x2 toolchain grid (`Node.js`, `Python 3`, `Git`, `C/C++`), `Open Linux Terminal` CTA.
-- **Screen 5 — Linux Terminal**: Pill tab strip (`Alpine v1`, `+ Terminal`), `JetBrains Mono` terminal viewport, `+ TERM` / `ESC` / `TAB` / `CTRL-C` shortcuts, command input bar.
-- **Screen 6 — Slash Commands Studio**: `KlixPeekingMascotScaffold`, `Built-in Quick Commands` (`/refactor`, `/fix`, `/test`, `/explain`), `Custom Macros (2)` (`surfaceMacroTint`), `+ Create Custom Command`.
-- **Screen 7 — Code Editor**: File tabs (`palindrome.py`, `MainActivity.kt`), `🔥 7`, `▶ Run`, `JetBrains Mono` editor, `Klix Buddy says:` inline card (`/test`, `/optimize`), unified bottom symbol + status bar.
-- **Screen 8 — Workspace Drawer & Daily Streak**: `KLIX CODE` + `v0.4.0` pill, `streakCardGradient` card (`mascot_streak_fire`, `7 Days Streak`, `M T W T F S S` checks), `Workspace Files`, floating theme & settings pill bar.
-- **Screen 9 — Chat History Sheet**: `Klix AI Sessions` (`mascot_waving`, `3 Chats`, `50K Auto-Compacted`), elevated `Chat History` sheet with `ACTIVE` badge, 3 session cards, `+ Start New Chat`.
-- **Modal — Unsaved Changes Dialog**: `KlixPeekingMascotScaffold` (`28.dp` `#F6F9FC` card, `mascot_peeking.png`), `Unsaved Changes`, borderless `#E7EEF5` file context box (`[Python] hi.py | • Modified | Ln 2, Col 5`), borderless `#D5FB66` `Save & Close`, borderless `#FEE2E2` `Close Without Saving`, and `Keep Editing`.
+- **Home Dashboard (`HomeDashboard.kt`)**:
+  - **Top Bar**: Circular Drawer button (`ic_icon_menu`) | Centered Workspace Dropdown Pill (`ic_icon_folder`, active workspace name, create/delete workspace menu) | Streak Flame Badge Pill (`ic_icon_flame`, streak count, unclaimed orange dot).
+  - **Bento Cards**:
+    1. `DailyChallengesFolderCard`: Interactive folder card with `mascot_corner_headphones` and language logos (`Python`, `Node.js`, `C++`, `Kotlin`).
+    2. `DuelBentoCard`: `"Challenge a Friend"` `1v1` Bento card (`ic_icon_swords`) launching the Coding Arena.
+  - **Recent Workspaces**: List of `RecentWorkspaceRow` items with `+ New` CTA, above `KlixFloatingBottomDock`.
+- **Daily Challenges Carousel (`DailyChallengesCarouselScreen.kt`)**:
+  - Top-left Points pill + Top-right Close button, `HorizontalPager` with adjacent peeking pastel cards, active elevated card with `mascot_corner_headphones`, language logo, difficulty/time pill, syntax-highlighted code preview (`CodeSyntaxHighlighter`), full-width lime `"Solve Now"` CTA, and animated progress dots.
+- **Coding Duel & Solo Arena (`ArenaScreen.kt`, `ArenaGameScreens.kt`, `ArenaHostJoinSheets.kt`)**:
+  - Supports `SOLO`, `HOST`, and `CLIENT` (`ArenaConnectionMode`) over LAN (UDP broadcast, NSD mDNS, Gateway probe).
+  - Three playable modes (`ArenaGameType`): **Coding Sprint** (`ic_arena_trophy`), **Block Memory** (`ic_arena_block_memory`), and **Schulte Table** (`ic_arena_schulte`), with `Live Room` and `Rankings` tabs.
+- **Code Editor & Companion (`SoraEditorView.kt`, `EditorTabBar.kt`, `EditorAccessoryBar.kt`, `FindReplaceBar.kt`, `DiffViewer.kt`, `KlixBuddyCompanionCard.kt`)**:
+  - Multi-tab Sora Editor with `JetBrains Mono`, accessory symbol bar, find/replace, diff viewer, and `KlixBuddyCompanionCard` (`mascot_coding_laptop`).
+- **Klix AI Agent (`AgentChatPanel.kt`, `MarkdownText.kt`)**:
+  - `KlixPeekingMascotScaffold` with session selector, quick workspace prompt pills (`ic_icon_layers`, `ic_icon_search_code`, `ic_icon_test_tube`, `ic_icon_shield_check`), and floating composer.
+- **Settings & Studio Modals (`AgentSettingsDialog.kt`, `CustomSlashCommandsDialog.kt`, `NotificationsSettingsPanel.kt`, `SoundHapticsSettingsPanel.kt`)**:
+  - `KlixFullScreenDialog` + `KlixPeekingMascotScaffold` for App Theme (`Light`, `Dark`, `System`), AI Providers (`Gemini`, `Claude`, `OpenAI`, `OpenRouter`), Toolchain provisioning, Sound & Haptics tuning, Notification preferences, and Custom Slash Commands Studio.
+- **Local Sandbox & Terminal (`SandboxSetupDialog.kt`, `SandboxWarningDialog.kt`, `ToolchainDownloadCard.kt`, `TerminalView.kt`)**:
+  - `Alpine Linux Active` card (`mascot_running_terminal`, `ic_logo_alpine`), toolchain cards (`Python 3`, `Node.js`, `C/C++`), `SandboxWarningDialog` (`mascot_peeking`), and `TerminalView` (`JetBrains Mono`).
+- **Streak, Unsaved Changes & Update Modals (`DailyStreakDialog.kt`, `UnsavedChangesDialog.kt`, `UpdateDialog.kt`)**:
+  - `DailyStreakDialog`: Daily missions (`RUN_CODE`, `PLAY_GAME`, `COMPLETE_CHALLENGE`) with countdown timer and `mascot_peeking`.
+  - `UnsavedChangesDialog`: Language badge (`ic_logo_*`), file context, save/discard/keep-editing actions.
+  - `UpdateDialog`: In-app release notes & update prompt (`klix_logo`).
+- **Home Screen Glance Widget (`KlixMascotGlanceWidget.kt`, `KlixWidgetStateResolver.kt`)**:
+  - 5 state groups (`START`, `PRACTICE_TIME`, `STREAK_AT_RISK`, `LAST_CHANCE`, `STREAK_SAVED`) mapped to 12 visual states (`klix_mascot_01_wave`..`12_chill_shades` + `widget_bg_01`..`12`), deep-linking into `DAILY_CHALLENGES`, `DUEL_ARENA`, or `STREAK_DIALOG`.
