@@ -57,6 +57,7 @@ import com.klix.code.data.challenges.ChallengeProfileState
 import com.klix.code.data.challenges.ChallengeProgress
 import com.klix.code.data.challenges.CodingChallenge
 import com.klix.code.ui.components.CodeSyntaxHighlighter
+import com.klix.code.ui.components.glass.blockBackgroundTouches
 import com.klix.code.ui.components.glass.pressEffect
 import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixBgRootGradient
@@ -103,6 +104,7 @@ fun DailyChallengesCarouselScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .blockBackgroundTouches()
             .background(KlixBgRootGradient)
             .statusBarsPadding()
             .navigationBarsPadding()

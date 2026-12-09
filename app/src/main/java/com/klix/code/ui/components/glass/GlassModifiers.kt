@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -99,5 +100,19 @@ fun Modifier.pressEffect(targetScale: Float = 0.96f): Modifier {
                 isPressed = false
             }
         }
+}
+
+/**
+ * Consumes unconsumed pointer events across the receiver's bounds after children
+ * have processed them, preventing taps and drags from passing through
+ * full-screen overlays to underlying screens.
+ */
+fun Modifier.blockBackgroundTouches(): Modifier = this.pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            event.changes.forEach { it.consume() }
+        }
+    }
 }
 

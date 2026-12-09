@@ -70,6 +70,7 @@ import com.klix.code.data.arena.ArenaPlayer
 import com.klix.code.data.arena.ArenaRankingsState
 import com.klix.code.data.arena.ArenaSprintCatalog
 import com.klix.code.data.arena.SchulteTableEngine
+import com.klix.code.ui.components.glass.blockBackgroundTouches
 import com.klix.code.ui.components.glass.pressEffect
 import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixBgRootGradient
@@ -218,6 +219,7 @@ fun ArenaScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .blockBackgroundTouches()
             .background(KlixBgRootGradient)
             .statusBarsPadding()
             .navigationBarsPadding()

@@ -645,7 +645,7 @@ class MainActivity : ComponentActivity() {
                         Box(modifier = Modifier.fillMaxSize()) {
                     ModalNavigationDrawer(
                     drawerState = drawerState,
-                    gesturesEnabled = openTabs.isEmpty() || drawerState.isOpen,
+                    gesturesEnabled = (openTabs.isEmpty() && !hasActiveOverlay && !isUpdateDialogVisible) || drawerState.isOpen,
                     drawerContent = {
                         val drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
                         ModalDrawerSheet(

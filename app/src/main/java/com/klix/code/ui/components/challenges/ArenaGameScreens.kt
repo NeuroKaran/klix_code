@@ -70,6 +70,7 @@ import com.klix.code.data.arena.ArenaPlayer
 import com.klix.code.data.arena.CodingSprintScoring
 import com.klix.code.data.arena.SchulteTableEngine
 import com.klix.code.ui.components.SoraEditorView
+import com.klix.code.ui.components.glass.blockBackgroundTouches
 import com.klix.code.ui.components.glass.pressEffect
 import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.components.rememberEditorController
@@ -96,6 +97,7 @@ fun ArenaCountdownScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .blockBackgroundTouches()
             .background(KlixBgRootGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -223,6 +225,7 @@ fun SchulteTableGameScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .blockBackgroundTouches()
             .background(KlixBgRootGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -424,6 +427,7 @@ fun BlockMemoryGameScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .blockBackgroundTouches()
             .background(KlixBgRootGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -637,6 +641,7 @@ fun CodingSprintDuelScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .blockBackgroundTouches()
             .background(KlixBgRootGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -1025,6 +1030,7 @@ fun ArenaMatchResultScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .blockBackgroundTouches()
             .background(KlixBgRootGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
