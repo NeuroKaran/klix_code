@@ -9,6 +9,7 @@ import com.klix.code.data.agent.execution.ExecutionProvider
 import com.klix.code.data.challenges.ChallengeCatalog
 import com.klix.code.data.challenges.ChallengeEvaluationOutcome
 import com.klix.code.data.challenges.ChallengeEvaluator
+import com.klix.code.data.challenges.ChallengeFolderState
 import com.klix.code.data.challenges.ChallengeProfileState
 import com.klix.code.data.challenges.ChallengeProgress
 import com.klix.code.data.challenges.ChallengeRepository
@@ -30,22 +31,45 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.Random
 
 class ChallengeViewModel @JvmOverloads constructor(
     application: Application,
     private val repository: ChallengeRepository = ChallengeRepositoryImpl(application),
     private val executionProvider: ExecutionProvider = SandboxExecutionProvider(application),
     private val challenges: List<CodingChallenge> = ChallengeCatalog.dailyChallenges,
-    private val scopeOverride: CoroutineScope? = null
+    private val scopeOverride: CoroutineScope? = null,
+    private val dateKeyProvider: () -> String = { currentLocalDateKey() }
 ) : AndroidViewModel(application) {
 
     private val scope: CoroutineScope
         get() = scopeOverride ?: viewModelScope
 
     private val evaluator = ChallengeEvaluator(executionProvider)
+    private val catalogById = challenges.associateBy { it.id }
 
-    private val _profileState = MutableStateFlow(buildProfileState(repository.loadProgress()))
-    val profileState: StateFlow<ChallengeProfileState> = _profileState.asStateFlow()
+    private var folderState: ChallengeFolderState
+    private val _profileState: MutableStateFlow<ChallengeProfileState>
+    val profileState: StateFlow<ChallengeProfileState>
+
+    init {
+        val loadedProgress = repository.loadProgress()
+        val loadedFolder = repository.loadFolderState()
+        val (resolvedFolder, changed) = resolveFolderState(
+            loadedFolder = loadedFolder,
+            progressMap = loadedProgress,
+            todayKey = dateKeyProvider()
+        )
+        folderState = resolvedFolder
+        if (changed) {
+            repository.saveFolderState(resolvedFolder)
+        }
+        _profileState = MutableStateFlow(buildProfileState(loadedProgress, folderState))
+        profileState = _profileState.asStateFlow()
+    }
 
     private val _activeChallengeId = MutableStateFlow<String?>(null)
     val activeChallengeId: StateFlow<String?> = _activeChallengeId.asStateFlow()
@@ -61,8 +85,11 @@ class ChallengeViewModel @JvmOverloads constructor(
 
     private var codePersistJob: Job? = null
 
-    private fun buildProfileState(progressMap: Map<String, ChallengeProgress>): ChallengeProfileState {
-        val merged = challenges.associate { challenge ->
+    private fun buildProfileState(
+        progressMap: Map<String, ChallengeProgress>,
+        folder: ChallengeFolderState = folderState
+    ): ChallengeProfileState {
+        val mergedAll = challenges.associate { challenge ->
             val existing = progressMap[challenge.id]
             val progress = existing ?: ChallengeProgress(
                 challengeId = challenge.id,
@@ -71,11 +98,150 @@ class ChallengeViewModel @JvmOverloads constructor(
             )
             challenge.id to progress
         }
+        val activeChallenges = folder.activeChallengeIds.mapNotNull { catalogById[it] }
+        val activeSolvedIds = activeChallenges
+            .map { it.id }
+            .filter { id ->
+                id in folder.batchCompletedIds ||
+                    (folder.cycleNumber == 1 && mergedAll[id]?.isSolved == true)
+            }
+            .toSet()
+
         return ChallengeProfileState(
-            challenges = challenges,
-            progressById = merged,
-            totalPoints = merged.values.sumOf { it.pointsEarned },
-            solvedCount = merged.values.count { it.isSolved }
+            challenges = activeChallenges,
+            progressById = mergedAll,
+            totalPoints = mergedAll.values.sumOf { it.pointsEarned },
+            solvedCount = activeSolvedIds.size,
+            totalSolvedCount = mergedAll.values.count { it.isSolved },
+            totalCatalogCount = challenges.size,
+            cycleNumber = folder.cycleNumber,
+            batchSolvedIds = activeSolvedIds
+        )
+    }
+
+    private fun resolveFolderState(
+        loadedFolder: ChallengeFolderState,
+        progressMap: Map<String, ChallengeProgress>,
+        todayKey: String
+    ): Pair<ChallengeFolderState, Boolean> {
+        if (challenges.isEmpty()) {
+            return ChallengeFolderState(assignedDateKey = todayKey) to false
+        }
+
+        val cycle = loadedFolder.cycleNumber.coerceAtLeast(1)
+        val syncedCycleCompleted = buildSet {
+            loadedFolder.cycleCompletedIds.filterTo(this) { it in catalogById }
+            if (cycle == 1) {
+                progressMap.forEach { (id, progress) ->
+                    if (progress.isSolved && id in catalogById) add(id)
+                }
+            }
+        }
+
+        val validActiveIds = loadedFolder.activeChallengeIds.filter { it in catalogById }.distinct()
+        val syncedBatchCompleted = buildSet {
+            loadedFolder.batchCompletedIds.filterTo(this) { it in validActiveIds }
+            if (cycle == 1) {
+                validActiveIds.forEach { id ->
+                    if (progressMap[id]?.isSolved == true) add(id)
+                }
+            }
+        }
+
+        val targetSize = challenges.size.coerceAtMost(DAILY_BATCH_SIZE)
+        val isBatchEmptyOrUnderfilled = validActiveIds.isEmpty() || validActiveIds.size < targetSize
+        val isBatchCompleted = validActiveIds.isNotEmpty() && validActiveIds.all { it in syncedBatchCompleted }
+        val isNewDay = loadedFolder.assignedDateKey.isNotBlank() && loadedFolder.assignedDateKey != todayKey
+
+        if (!isBatchEmptyOrUnderfilled && !isBatchCompleted && !isNewDay) {
+            val normalized = loadedFolder.copy(
+                assignedDateKey = loadedFolder.assignedDateKey.ifBlank { todayKey },
+                activeChallengeIds = validActiveIds,
+                batchCompletedIds = syncedBatchCompleted,
+                cycleCompletedIds = syncedCycleCompleted,
+                cycleNumber = cycle
+            )
+            return normalized to (normalized != loadedFolder)
+        }
+
+        val excludeIds = if (isNewDay || isBatchCompleted) validActiveIds.toSet() else emptySet()
+        val nextState = dealNextBatch(
+            cycleCompletedIds = syncedCycleCompleted,
+            cycleNumber = cycle,
+            excludeIds = excludeIds,
+            todayKey = todayKey
+        )
+        return nextState to true
+    }
+
+    private fun orderedForCycle(cycle: Int): List<CodingChallenge> {
+        if (cycle <= 1 || challenges.size <= 1) return challenges
+        return challenges.shuffled(Random(cycle.toLong() * 31337L + 17L))
+    }
+
+    private fun dealNextBatch(
+        cycleCompletedIds: Set<String>,
+        cycleNumber: Int,
+        excludeIds: Set<String>,
+        todayKey: String
+    ): ChallengeFolderState {
+        if (challenges.isEmpty()) {
+            return ChallengeFolderState(assignedDateKey = todayKey)
+        }
+
+        val targetSize = challenges.size.coerceAtMost(DAILY_BATCH_SIZE)
+        var nextCycle = cycleNumber.coerceAtLeast(1)
+        var remainingCycleCompleted = cycleCompletedIds.filter { it in catalogById }.toSet()
+
+        var pool = orderedForCycle(nextCycle).filter { it.id !in remainingCycleCompleted }
+        if (pool.isEmpty()) {
+            nextCycle += 1
+            remainingCycleCompleted = emptySet()
+            pool = orderedForCycle(nextCycle)
+        }
+
+        val rotatedPool = if (excludeIds.isNotEmpty()) {
+            val pivot = pool.indexOfLast { it.id in excludeIds }
+            if (pivot >= 0 && pivot < pool.lastIndex) {
+                pool.drop(pivot + 1) + pool.take(pivot + 1)
+            } else {
+                pool
+            }
+        } else {
+            pool
+        }
+
+        val picked = mutableListOf<CodingChallenge>()
+        rotatedPool.filter { it.id !in excludeIds }
+            .take(targetSize)
+            .forEach { picked.add(it) }
+
+        if (picked.size < targetSize) {
+            val pickedIds = picked.mapTo(mutableSetOf()) { it.id }
+            rotatedPool.filter { it.id !in pickedIds }
+                .take(targetSize - picked.size)
+                .forEach { picked.add(it); pickedIds.add(it.id) }
+        }
+
+        if (picked.size < targetSize) {
+            val nextOrdered = orderedForCycle(nextCycle + 1)
+            val pickedIds = picked.mapTo(mutableSetOf()) { it.id }
+            nextOrdered.filter { it.id !in pickedIds && it.id !in excludeIds }
+                .take(targetSize - picked.size)
+                .forEach { picked.add(it); pickedIds.add(it.id) }
+            if (picked.size < targetSize) {
+                nextOrdered.filter { it.id !in pickedIds }
+                    .take(targetSize - picked.size)
+                    .forEach { picked.add(it) }
+            }
+        }
+
+        return ChallengeFolderState(
+            assignedDateKey = todayKey,
+            activeChallengeIds = picked.map { it.id },
+            batchCompletedIds = emptySet(),
+            cycleCompletedIds = remainingCycleCompleted,
+            cycleNumber = nextCycle
         )
     }
 
@@ -117,10 +283,9 @@ class ChallengeViewModel @JvmOverloads constructor(
         if (uri == null) return null
         val path = uri.path ?: return null
         val normalized = path.replace('\\', '/')
-        return challenges.find { challenge ->
-            normalized.endsWith("/challenges/${challenge.fileName}", ignoreCase = true) ||
-                normalized.endsWith("/${challenge.fileName}", ignoreCase = true) && normalized.contains("/challenges/")
-        }
+        if (!normalized.contains("/challenges/", ignoreCase = true)) return null
+        val fileName = normalized.substringAfterLast('/')
+        return challenges.find { it.fileName.equals(fileName, ignoreCase = true) }
     }
 
     fun setActiveChallenge(challengeId: String?) {
@@ -209,9 +374,12 @@ class ChallengeViewModel @JvmOverloads constructor(
     ) {
         if (workspaceDir == null) return
         val trimmed = command.trim()
-        val matched = challenges.find { ch ->
-            trimmed.contains(ch.fileName, ignoreCase = true)
-        } ?: return
+        val matched = challenges
+            .sortedByDescending { it.fileName.length }
+            .find { ch ->
+                val pattern = Regex("(^|[\\s/\\\\\"'])" + Regex.escape(ch.fileName) + "($|[\\s\"'])", RegexOption.IGNORE_CASE)
+                pattern.containsMatchIn(trimmed)
+            } ?: return
 
         val challengeFile = File(workspaceDir, matched.relativeWorkspacePath)
         if (!challengeFile.exists()) return
@@ -269,6 +437,49 @@ class ChallengeViewModel @JvmOverloads constructor(
         val points = if (nowSolved) challenge.difficulty.points else 0
         val newlySolved = !wasSolved && outcome.allPassed
 
+        val prevFolder = folderState
+        val wasSolvedInCurrentRound = challenge.id in prevFolder.batchCompletedIds ||
+            (prevFolder.cycleNumber == 1 && wasSolved)
+        val newlySolvedInActiveBatch = challenge.id in prevFolder.activeChallengeIds &&
+            !wasSolvedInCurrentRound &&
+            outcome.allPassed
+
+        var nextFolder = prevFolder
+        var folderRefreshedOnBatchComplete = false
+
+        if (outcome.allPassed) {
+            val updatedBatchCompleted = if (challenge.id in prevFolder.activeChallengeIds) {
+                prevFolder.batchCompletedIds + challenge.id
+            } else {
+                prevFolder.batchCompletedIds
+            }
+            var nextCycle = prevFolder.cycleNumber.coerceAtLeast(1)
+            var updatedCycleCompleted = prevFolder.cycleCompletedIds + challenge.id
+            if (challenges.isNotEmpty() && updatedCycleCompleted.size >= challenges.size) {
+                nextCycle += 1
+                updatedCycleCompleted = emptySet()
+            }
+
+            val batchComplete = prevFolder.activeChallengeIds.isNotEmpty() &&
+                prevFolder.activeChallengeIds.all { it in updatedBatchCompleted }
+
+            if (batchComplete) {
+                folderRefreshedOnBatchComplete = true
+                nextFolder = dealNextBatch(
+                    cycleCompletedIds = updatedCycleCompleted,
+                    cycleNumber = nextCycle,
+                    excludeIds = prevFolder.activeChallengeIds.toSet(),
+                    todayKey = dateKeyProvider()
+                )
+            } else {
+                nextFolder = prevFolder.copy(
+                    batchCompletedIds = updatedBatchCompleted,
+                    cycleCompletedIds = updatedCycleCompleted,
+                    cycleNumber = nextCycle
+                )
+            }
+        }
+
         val record = ChallengeSubmissionRecord(
             timestamp = now,
             code = outcome.code,
@@ -298,14 +509,58 @@ class ChallengeViewModel @JvmOverloads constructor(
             history = (listOf(record) + current.history).take(ChallengeRepositoryImpl.MAX_HISTORY_PER_CHALLENGE)
         )
 
-        updateSingleProgress(updated, persistNow = true)
+        val folderChanged = nextFolder != prevFolder
+        folderState = nextFolder
+        updateSingleProgress(updated, persistNow = true, folderToPersist = if (folderChanged) nextFolder else null)
 
-        if (newlySolved) {
+        if (newlySolved || newlySolvedInActiveBatch) {
             _rewardEvent.value = ChallengeRewardEvent(
                 challenge = challenge,
-                pointsAwarded = challenge.difficulty.points,
-                newTotalPoints = _profileState.value.totalPoints
+                pointsAwarded = if (newlySolved) challenge.difficulty.points else 0,
+                newTotalPoints = _profileState.value.totalPoints,
+                batchCompleted = folderRefreshedOnBatchComplete,
+                nextBatchCount = if (folderRefreshedOnBatchComplete) nextFolder.activeChallengeIds.size else 0
             )
+        }
+    }
+
+    /**
+     * Checks if the local calendar date rolled over since the current daily batch was assigned,
+     * and rotates the folder to fresh challenges if so.
+     */
+    fun refreshIfNewDay() {
+        val todayKey = dateKeyProvider()
+        if (folderState.assignedDateKey == todayKey) return
+        val (resolvedFolder, changed) = resolveFolderState(
+            loadedFolder = folderState,
+            progressMap = _profileState.value.progressById,
+            todayKey = todayKey
+        )
+        if (changed) {
+            applyFolderRotation(resolvedFolder)
+        }
+    }
+
+    /**
+     * Rotates the Daily Challenges folder to the next set of unsolved challenges.
+     */
+    fun refreshDailyChallenges() {
+        val nextFolder = dealNextBatch(
+            cycleCompletedIds = folderState.cycleCompletedIds,
+            cycleNumber = folderState.cycleNumber,
+            excludeIds = folderState.activeChallengeIds.toSet(),
+            todayKey = dateKeyProvider()
+        )
+        applyFolderRotation(nextFolder)
+    }
+
+    private fun applyFolderRotation(nextFolder: ChallengeFolderState) {
+        folderState = nextFolder
+        val progressSnapshot = _profileState.value.progressById
+        _profileState.value = buildProfileState(progressSnapshot, folderState)
+        scope.launch(Dispatchers.IO) {
+            repository.saveFolderState(folderState)
+            try { KlixWidgets.updateAll(getApplication()) } catch (_: Throwable) {}
         }
     }
 
@@ -335,17 +590,31 @@ class ChallengeViewModel @JvmOverloads constructor(
         _runtimeMissingPrompt.value = false
     }
 
-    private fun updateSingleProgress(progress: ChallengeProgress, persistNow: Boolean) {
+    private fun updateSingleProgress(
+        progress: ChallengeProgress,
+        persistNow: Boolean,
+        folderToPersist: ChallengeFolderState? = null
+    ) {
         val currentMap = _profileState.value.progressById.toMutableMap()
         currentMap[progress.challengeId] = progress
-        _profileState.value = buildProfileState(currentMap)
+        _profileState.value = buildProfileState(currentMap, folderState)
         if (persistNow) {
             scope.launch(Dispatchers.IO) {
                 repository.saveChallengeProgress(progress)
+                if (folderToPersist != null) {
+                    repository.saveFolderState(folderToPersist)
+                }
                 if (progress.isSolved) {
                     try { KlixWidgets.updateAll(getApplication()) } catch (_: Throwable) {}
                 }
             }
         }
+    }
+
+    companion object {
+        const val DAILY_BATCH_SIZE = 3
+
+        fun currentLocalDateKey(): String =
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     }
 }

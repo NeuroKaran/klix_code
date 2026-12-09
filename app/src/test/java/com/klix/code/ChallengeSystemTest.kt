@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import com.klix.code.data.agent.execution.CommandResult
 import com.klix.code.data.agent.execution.ExecutionProvider
+import com.klix.code.data.arena.ArenaSprintCatalog
 import com.klix.code.data.challenges.ChallengeCatalog
 import com.klix.code.data.challenges.ChallengeDifficulty
 import com.klix.code.data.challenges.ChallengeEvaluator
@@ -13,6 +14,7 @@ import com.klix.code.data.challenges.ChallengeProgress
 import com.klix.code.data.challenges.ChallengeRepositoryImpl
 import com.klix.code.data.challenges.ChallengeSubmissionRecord
 import com.klix.code.data.challenges.ChallengeTestResult
+import com.klix.code.data.challenges.CodingChallenge
 import com.klix.code.data.stats.StreakManager
 import com.klix.code.ui.viewmodel.ChallengeViewModel
 import org.mockito.ArgumentMatchers.any
@@ -61,20 +63,31 @@ class ChallengeSystemTest {
     @Test
     fun testCatalogCoversAllDifficultyLevelsWithExpectedPoints() {
         val challenges = ChallengeCatalog.dailyChallenges
-        assertEquals(3, challenges.size)
+        assertEquals(33, challenges.size)
 
+        val veryEasy = challenges.filter { it.difficulty == ChallengeDifficulty.VERY_EASY }
         val easy = challenges.filter { it.difficulty == ChallengeDifficulty.EASY }
         val medium = challenges.filter { it.difficulty == ChallengeDifficulty.MEDIUM }
 
-        assertEquals(2, easy.size)
+        assertEquals(15, veryEasy.size)
+        assertEquals(17, easy.size)
         assertEquals(1, medium.size)
+        assertTrue(veryEasy.all { it.points == 25 })
         assertTrue(easy.all { it.points == 50 })
         assertTrue(medium.all { it.points == 100 })
         assertEquals(200, ChallengeDifficulty.HARD.points)
 
         assertEquals(challenges.size, challenges.map { it.id }.toSet().size)
         assertEquals(challenges.size, challenges.map { it.fileName }.toSet().size)
-        assertTrue(challenges.all { it.starterCode.isNotBlank() && it.testCases.isNotEmpty() })
+        assertEquals(
+            ArenaSprintCatalog.allChallenges.size,
+            ArenaSprintCatalog.allChallenges.map { it.id }.toSet().size
+        )
+        assertEquals(
+            ArenaSprintCatalog.allChallenges.size,
+            ArenaSprintCatalog.allChallenges.map { it.fileName }.toSet().size
+        )
+        assertTrue(challenges.all { it.starterCode.isNotBlank() && it.previewSnippet.isNotBlank() && it.testCases.size >= 3 })
     }
 
     @Test
@@ -388,12 +401,58 @@ class ChallengeSystemTest {
                             res.append(str(i))
                     return res
                 print(fizz_buzz(5))
-            """.trimIndent()
+            """.trimIndent(),
+            "sum_two_numbers" to "def add_numbers(a, b):\n    return a + b\nprint(add_numbers(2, 3))",
+            "is_even_number" to "def is_even(n):\n    return n % 2 == 0\nprint(is_even(4))",
+            "count_vowels" to "def count_vowels(text):\n    return sum(1 for c in text.lower() if c in 'aeiou')\nprint(count_vowels('klix code'))",
+            "square_number" to "def square(n):\n    return n * n\nprint(square(5))",
+            "reverse_string" to "def reverse_str(s):\n    return s[::-1]\nprint(reverse_str('klix'))",
+            "find_largest" to "def find_max(nums):\n    best = nums[0]\n    for x in nums:\n        if x > best:\n            best = x\n    return best\nprint(find_max([3, 9, 2, 7]))",
+            "max_of_two" to "def max_two(a, b):\n    return a if a >= b else b\nprint(max_two(3, 9))",
+            "greet_user" to "def greet(name):\n    return f'Hello, {name}!'\nprint(greet('Klix'))",
+            "factorial_calc" to "def factorial(n):\n    ans = 1\n    for i in range(2, n + 1):\n        ans *= i\n    return ans\nprint(factorial(5))",
+            "string_length" to "def str_length(text):\n    return len(text)\nprint(str_length('klix'))",
+            "celsius_to_fahrenheit" to "def c_to_f(c):\n    return (c * 9 / 5) + 32\nprint(c_to_f(100))",
+            "filter_evens" to "def filter_evens(nums):\n    return [x for x in nums if x % 2 == 0]\nprint(filter_evens([1, 2, 3, 4, 6]))",
+            "first_and_last" to "def first_last(items):\n    return [items[0], items[-1]]\nprint(first_last([10, 20, 30]))",
+            "sum_list_items" to "def sum_list(nums):\n    return sum(nums)\nprint(sum_list([1, 2, 3, 4]))",
+            "count_word_occurrences" to "def count_words(sentence):\n    return len(sentence.split())\nprint(count_words('hello klix code'))",
+            "absolute_value" to "def abs_val(n):\n    return -n if n < 0 else n\nprint(abs_val(-9))",
+            "double_list" to "def double_all(nums):\n    return [x * 2 for x in nums]\nprint(double_all([1, 2, 3]))",
+            "is_prime_number" to "def is_prime(n):\n    if n < 2:\n        return False\n    d = 2\n    while d * d <= n:\n        if n % d == 0:\n            return False\n        d += 1\n    return True\nprint(is_prime(17))",
+            "repeat_string" to "def repeat_text(text, times):\n    return text * times\nprint(repeat_text('ha', 3))",
+            "last_digit" to "def last_digit(n):\n    return abs(n) % 10\nprint(last_digit(123))",
+            "fibonacci_nth" to "def fibonacci(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\nprint(fibonacci(6))",
+            "minutes_to_seconds" to "def to_seconds(minutes):\n    return minutes * 60\nprint(to_seconds(5))",
+            "remove_duplicates_ordered" to "def unique_items(items):\n    seen = set()\n    out = []\n    for x in items:\n        if x not in seen:\n            seen.add(x)\n            out.append(x)\n    return out\nprint(unique_items([1, 2, 2, 3, 1, 4]))",
+            "sum_of_digits" to "def sum_digits(n):\n    return sum(int(d) for d in str(abs(n)))\nprint(sum_digits(123))",
+            "second_largest" to "def second_largest(nums):\n    uniq = sorted(set(nums))\n    return uniq[-2] if len(uniq) >= 2 else None\nprint(second_largest([10, 20, 4, 45]))",
+            "merge_sorted_lists" to "def merge_sorted(a, b):\n    return sorted(a + b)\nprint(merge_sorted([1, 3, 5], [2, 4, 6]))",
+            "char_frequency" to "def char_frequency(text):\n    freq = {}\n    for ch in text:\n        freq[ch] = freq.get(ch, 0) + 1\n    return freq\nprint(char_frequency('aba'))",
+            "title_case_words" to "def to_title_case(sentence):\n    return ' '.join(w.capitalize() for w in sentence.split())\nprint(to_title_case('hello WORLD'))",
+            "gcd_two_numbers" to "def gcd(a, b):\n    a, b = abs(a), abs(b)\n    while b:\n        a, b = b, a % b\n    return a\nprint(gcd(12, 18))",
+            "balanced_parens" to "def is_balanced(s):\n    bal = 0\n    for ch in s:\n        if ch == '(':\n            bal += 1\n        elif ch == ')':\n            bal -= 1\n            if bal < 0:\n                return False\n    return bal == 0\nprint(is_balanced('(())()'))"
         )
 
+        assertEquals(ChallengeCatalog.dailyChallenges.size, solutions.size)
+
         for (challenge in ChallengeCatalog.dailyChallenges) {
-            val sol = solutions[challenge.id]!!
             val targetFile = File(workspaceDir, challenge.relativeWorkspacePath)
+
+            // 1. Starter code must NEVER accidentally pass all test cases
+            val starterOutcome = evaluator.evaluate(
+                challenge = challenge,
+                code = challenge.starterCode,
+                challengeFile = targetFile,
+                sandboxWorkingDir = workspaceDir.absolutePath
+            )
+            assertFalse(
+                "Starter code for ${challenge.id} must not pass all tests",
+                starterOutcome.allPassed
+            )
+
+            // 2. Real reference solution must pass every single test case
+            val sol = solutions[challenge.id]!!
             val outcome = evaluator.evaluate(
                 challenge = challenge,
                 code = sol,
@@ -405,6 +464,25 @@ class ChallengeSystemTest {
                 outcome.allPassed
             )
         }
+
+        // 3. Verify strict type validation rejects int 1/0 for bool return and bool True for int return
+        val isEven = ChallengeCatalog.findById("is_even_number")!!
+        val badBoolOutcome = evaluator.evaluate(
+            challenge = isEven,
+            code = "def is_even(n):\n    return 1 if n % 2 == 0 else 0",
+            challengeFile = File(workspaceDir, isEven.relativeWorkspacePath),
+            sandboxWorkingDir = workspaceDir.absolutePath
+        )
+        assertFalse("Returning 1/0 instead of bool must fail strict validation", badBoolOutcome.allPassed)
+
+        val countVowels = ChallengeCatalog.findById("count_vowels")!!
+        val badIntOutcome = evaluator.evaluate(
+            challenge = countVowels,
+            code = "def count_vowels(text):\n    return True",
+            challengeFile = File(workspaceDir, countVowels.relativeWorkspacePath),
+            sandboxWorkingDir = workspaceDir.absolutePath
+        )
+        assertFalse("Returning True instead of int 1 must fail strict validation", badIntOutcome.allPassed)
     }
 
     @Test
@@ -613,5 +691,260 @@ class ChallengeSystemTest {
         assertTrue(latch3.await(3, TimeUnit.SECONDS))
         assertTrue(StreakManager.isClaimedToday(mockApp))
         assertEquals(1, StreakManager.getStreakCount(mockApp))
+    }
+
+    private fun passingProvider(extraChallenges: List<CodingChallenge> = emptyList()): ExecutionProvider = object : ExecutionProvider {
+        private val extraById = extraChallenges.associateBy { it.id }
+        override fun getTierName(): String = "FakePass"
+        override fun isAvailable(): Boolean = true
+        override suspend fun runCommand(command: String, workingDir: String?): CommandResult {
+            return if (command.contains(".klix_verify_")) {
+                val idPart = command.substringAfter(".klix_verify_").substringBefore(".py")
+                val ch = extraById[idPart] ?: ChallengeCatalog.findById(idPart)
+                val count = ch?.testCases?.size ?: 3
+                val out = (0 until count).joinToString("\n") { idx ->
+                    "__KLIX_TEST_JSON__:{\"idx\":$idx,\"ok\":true,\"actual\":\"ok\"}"
+                }
+                CommandResult(exitCode = 0, stdout = out, stderr = "", executionTimeMs = 5L)
+            } else {
+                CommandResult(exitCode = 0, stdout = "ok", stderr = "", executionTimeMs = 4L)
+            }
+        }
+    }
+
+    private fun solveChallengeSynchronously(vm: ChallengeViewModel, challengeId: String) = runBlocking {
+        val file = vm.prepareChallengeFile(challengeId, workspaceDir)!!
+        val latch = CountDownLatch(1)
+        vm.verifyAndRunChallenge(challengeId, "# solved $challengeId\n", file, workspaceDir.absolutePath) {
+            latch.countDown()
+        }
+        assertTrue(latch.await(3, TimeUnit.SECONDS))
+        Thread.sleep(20)
+    }
+
+    @Test
+    fun testFolderAutoRefreshesWhenAllThreeActiveChallengesAreSolved() {
+        val storageFile = File(tempRoot, "auto_refresh_progress.json")
+        val repo = ChallengeRepositoryImpl(mockApp, storageFile)
+        val vm = ChallengeViewModel(
+            application = mockApp,
+            repository = repo,
+            executionProvider = passingProvider(),
+            scopeOverride = CoroutineScope(Dispatchers.Unconfined),
+            dateKeyProvider = { "2026-12-09" }
+        )
+
+        val batch1Ids = vm.profileState.value.challenges.map { it.id }
+        assertEquals(listOf("two_sum_on", "palindrome_check", "fizz_buzz"), batch1Ids)
+
+        // Solve 1 and 2 -> folder keeps remaining challenge
+        solveChallengeSynchronously(vm, "two_sum_on")
+        assertEquals(batch1Ids, vm.profileState.value.challenges.map { it.id })
+        assertEquals(1, vm.profileState.value.solvedCount)
+        assertEquals(2, vm.profileState.value.remainingCount)
+        assertFalse(vm.rewardEvent.value?.batchCompleted == true)
+        vm.dismissRewardEvent()
+
+        solveChallengeSynchronously(vm, "palindrome_check")
+        assertEquals(batch1Ids, vm.profileState.value.challenges.map { it.id })
+        assertEquals(2, vm.profileState.value.solvedCount)
+        assertEquals(1, vm.profileState.value.remainingCount)
+        assertFalse(vm.rewardEvent.value?.batchCompleted == true)
+        vm.dismissRewardEvent()
+
+        // Solve 3rd challenge -> folder MUST automatically refresh with 3 new unsolved challenges!
+        solveChallengeSynchronously(vm, "fizz_buzz")
+        val reward = vm.rewardEvent.value
+        assertNotNull(reward)
+        assertTrue(reward!!.batchCompleted)
+        assertEquals(3, reward.nextBatchCount)
+
+        val refreshedState = vm.profileState.value
+        val batch2Ids = refreshedState.challenges.map { it.id }
+        assertEquals(3, batch2Ids.size)
+        assertTrue(batch2Ids.none { it in batch1Ids })
+        assertEquals(0, refreshedState.solvedCount)
+        assertEquals(3, refreshedState.remainingCount)
+        assertEquals(3, refreshedState.totalSolvedCount)
+        assertEquals(200, refreshedState.totalPoints)
+
+        // Open tab from Batch 1 still resolves via getChallengeForUri after refresh
+        val oldChallengeFile = File(workspaceDir, "challenges/two_sum.py")
+        val resolvedOld = vm.getChallengeForUri(mockUri(oldChallengeFile))
+        assertEquals("two_sum_on", resolvedOld?.id)
+
+        // Reloading ViewModel from disk preserves the refreshed Batch 2 and cumulative points
+        val reloadedVm = ChallengeViewModel(
+            application = mockApp,
+            repository = ChallengeRepositoryImpl(mockApp, storageFile),
+            executionProvider = passingProvider(),
+            scopeOverride = CoroutineScope(Dispatchers.Unconfined),
+            dateKeyProvider = { "2026-12-09" }
+        )
+        assertEquals(batch2Ids, reloadedVm.profileState.value.challenges.map { it.id })
+        assertEquals(200, reloadedVm.profileState.value.totalPoints)
+        assertEquals(3, reloadedVm.profileState.value.totalSolvedCount)
+    }
+
+    @Test
+    fun testUpgradeMigrationImmediatelyRefreshesAlreadyFinishedFolder() {
+        val storageFile = File(tempRoot, "upgrade_progress.json")
+        val repo = ChallengeRepositoryImpl(mockApp, storageFile)
+
+        // Simulate legacy user who already solved the original 3 challenges with no folder state file
+        listOf("two_sum_on", "palindrome_check", "fizz_buzz").forEach { id ->
+            val ch = ChallengeCatalog.findById(id)!!
+            repo.saveChallengeProgress(
+                ChallengeProgress(
+                    challengeId = id,
+                    trackedCode = ch.starterCode,
+                    isSolved = true,
+                    pointsEarned = ch.points,
+                    passedTests = ch.testCases.size,
+                    totalTests = ch.testCases.size
+                )
+            )
+        }
+
+        val vm = ChallengeViewModel(
+            application = mockApp,
+            repository = repo,
+            executionProvider = passingProvider(),
+            scopeOverride = CoroutineScope(Dispatchers.Unconfined),
+            dateKeyProvider = { "2026-12-09" }
+        )
+
+        val state = vm.profileState.value
+        assertEquals(3, state.challenges.size)
+        assertTrue(state.challenges.none { it.id in setOf("two_sum_on", "palindrome_check", "fizz_buzz") })
+        assertEquals(3, state.remainingCount)
+        assertEquals(0, state.solvedCount)
+        assertEquals(3, state.totalSolvedCount)
+        assertEquals(200, state.totalPoints)
+    }
+
+    @Test
+    fun testFullCatalogCompletionCyclesCleanlyWithoutGettingStuck() {
+        val storageFile = File(tempRoot, "full_cycle_progress.json")
+        val repo = ChallengeRepositoryImpl(mockApp, storageFile)
+        val vm = ChallengeViewModel(
+            application = mockApp,
+            repository = repo,
+            executionProvider = passingProvider(),
+            scopeOverride = CoroutineScope(Dispatchers.Unconfined),
+            dateKeyProvider = { "2026-12-09" }
+        )
+
+        val seenInCycle1 = mutableSetOf<String>()
+        // Solve all 11 batches (33 challenges)
+        repeat(11) {
+            val activeIds = vm.profileState.value.challenges.map { it.id }
+            assertEquals(3, activeIds.size)
+            assertTrue("Cycle 1 should not repeat challenges", activeIds.none { it in seenInCycle1 })
+            seenInCycle1.addAll(activeIds)
+            activeIds.forEach { id ->
+                solveChallengeSynchronously(vm, id)
+                vm.dismissRewardEvent()
+            }
+        }
+
+        assertEquals(33, seenInCycle1.size)
+        val afterCycle1 = vm.profileState.value
+        assertEquals(33, afterCycle1.totalSolvedCount)
+        assertEquals(1325, afterCycle1.totalPoints)
+        assertEquals(2, afterCycle1.cycleNumber)
+        assertEquals(3, afterCycle1.challenges.size)
+        assertEquals(3, afterCycle1.remainingCount)
+        assertEquals(0, afterCycle1.solvedCount)
+
+        // Solving a challenge in Cycle 2 updates batch progress without inflating lifetime points
+        val cycle2First = afterCycle1.challenges.first().id
+        solveChallengeSynchronously(vm, cycle2First)
+        assertEquals(1325, vm.profileState.value.totalPoints)
+        assertEquals(1, vm.profileState.value.solvedCount)
+        assertEquals(2, vm.profileState.value.remainingCount)
+        assertNotNull(vm.rewardEvent.value)
+        assertEquals(0, vm.rewardEvent.value?.pointsAwarded)
+    }
+
+    @Test
+    fun testNewCalendarDayAndManualRefreshRotateChallenges() {
+        val storageFile = File(tempRoot, "daily_rollover_progress.json")
+        val repo = ChallengeRepositoryImpl(mockApp, storageFile)
+        var currentDay = "2026-12-09"
+
+        val vm = ChallengeViewModel(
+            application = mockApp,
+            repository = repo,
+            executionProvider = passingProvider(),
+            scopeOverride = CoroutineScope(Dispatchers.Unconfined),
+            dateKeyProvider = { currentDay }
+        )
+
+        val day1Ids = vm.profileState.value.challenges.map { it.id }
+        // Manual refresh advances forward to Batch 2
+        vm.refreshDailyChallenges()
+        val manualIds = vm.profileState.value.challenges.map { it.id }
+        assertEquals(3, manualIds.size)
+        assertTrue(manualIds.none { it in day1Ids })
+
+        // Same day refreshIfNewDay is a no-op
+        vm.refreshIfNewDay()
+        assertEquals(manualIds, vm.profileState.value.challenges.map { it.id })
+
+        // Midnight rollover to next day rotates forward to Batch 3
+        currentDay = "2026-12-10"
+        vm.refreshIfNewDay()
+        val day2Ids = vm.profileState.value.challenges.map { it.id }
+        assertEquals(3, day2Ids.size)
+        assertTrue(day2Ids.none { it in manualIds })
+    }
+
+    @Test
+    fun testTerminalCommandMatchUsesExactFilenameBoundary() {
+        val storageFile = File(tempRoot, "terminal_boundary.json")
+        val repo = ChallengeRepositoryImpl(mockApp, storageFile)
+        val cShort = ChallengeCatalog.findById("two_sum_on")!!
+        val cLong = ChallengeCatalog.findById("two_sum_on")!!.copy(
+            id = "max_two_sum",
+            fileName = "max_two_sum.py",
+            entrySymbol = "max_two_sum"
+        )
+
+        val customChallenges = listOf(cShort, cLong)
+        val longFile = File(workspaceDir, cLong.relativeWorkspacePath).apply {
+            parentFile?.mkdirs()
+            writeText("def max_two_sum(): return 1", Charsets.UTF_8)
+        }
+        val shortFile = File(workspaceDir, cShort.relativeWorkspacePath).apply {
+            parentFile?.mkdirs()
+            writeText("def two_sum(n, t): return [0, 1]", Charsets.UTF_8)
+        }
+        assertTrue(longFile.exists() && shortFile.exists())
+
+        val vm = ChallengeViewModel(
+            application = mockApp,
+            repository = repo,
+            executionProvider = passingProvider(customChallenges),
+            challenges = customChallenges,
+            scopeOverride = CoroutineScope(Dispatchers.Unconfined),
+            dateKeyProvider = { "2026-12-09" }
+        )
+
+        val latch = CountDownLatch(1)
+        vm.onTerminalCommandCompleted(
+            command = "python3 challenges/max_two_sum.py",
+            workingDir = workspaceDir.absolutePath,
+            stdout = "1",
+            stderr = "",
+            exitCode = 0,
+            executionTimeMs = 10L,
+            workspaceDir = workspaceDir
+        ) {
+            latch.countDown()
+        }
+        assertTrue(latch.await(3, TimeUnit.SECONDS))
+        assertTrue(vm.profileState.value.progressById["max_two_sum"]?.isSolved == true)
+        assertFalse(vm.profileState.value.progressById["two_sum_on"]?.isSolved == true)
     }
 }

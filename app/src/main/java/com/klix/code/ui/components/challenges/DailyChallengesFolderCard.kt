@@ -353,12 +353,15 @@ fun DailyChallengesFolderCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = if (profileState.solvedCount > 0) {
+                        val subtitleText = when {
+                            profileState.solvedCount > 0 ->
                                 "${profileState.solvedCount}/${profileState.totalCount} solved • Tap folder to open"
-                            } else {
-                                "Tap folder to pop open"
-                            },
+                            profileState.totalSolvedCount > 0 ->
+                                "${profileState.totalSolvedCount}/${profileState.totalCatalogCount} solved • New set ready"
+                            else -> "Tap folder to pop open"
+                        }
+                        Text(
+                            text = subtitleText,
                             style = KlixTypography.bodySecondary.copy(fontSize = 13.5.sp),
                             color = KlixInkSecondary,
                             maxLines = 1,

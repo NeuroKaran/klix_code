@@ -4,6 +4,7 @@ enum class ChallengeDifficulty(
     val label: String,
     val points: Int
 ) {
+    VERY_EASY("Very Easy", 25),
     EASY("Easy", 50),
     MEDIUM("Medium", 100),
     HARD("Hard", 200)
@@ -83,11 +84,23 @@ data class ChallengeProgress(
     val history: List<ChallengeSubmissionRecord> = emptyList()
 )
 
+data class ChallengeFolderState(
+    val assignedDateKey: String = "",
+    val activeChallengeIds: List<String> = emptyList(),
+    val batchCompletedIds: Set<String> = emptySet(),
+    val cycleCompletedIds: Set<String> = emptySet(),
+    val cycleNumber: Int = 1
+)
+
 data class ChallengeProfileState(
     val challenges: List<CodingChallenge> = emptyList(),
     val progressById: Map<String, ChallengeProgress> = emptyMap(),
     val totalPoints: Int = 0,
-    val solvedCount: Int = 0
+    val solvedCount: Int = 0,
+    val totalSolvedCount: Int = solvedCount,
+    val totalCatalogCount: Int = challenges.size,
+    val cycleNumber: Int = 1,
+    val batchSolvedIds: Set<String> = emptySet()
 ) {
     val totalCount: Int get() = challenges.size
     val remainingCount: Int get() = (challenges.size - solvedCount).coerceAtLeast(0)
@@ -118,5 +131,7 @@ data class ChallengeEvaluationOutcome(
 data class ChallengeRewardEvent(
     val challenge: CodingChallenge,
     val pointsAwarded: Int,
-    val newTotalPoints: Int
+    val newTotalPoints: Int,
+    val batchCompleted: Boolean = false,
+    val nextBatchCount: Int = 0
 )

@@ -149,7 +149,7 @@ object ChallengeCatalog {
                 )
             )
         )
-    )
+    ) + ChallengeCatalogExtras.beginnerChallenges
 
     fun findById(id: String): CodingChallenge? = dailyChallenges.find { it.id == id }
 

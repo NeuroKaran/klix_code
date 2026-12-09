@@ -91,6 +91,7 @@ fun ChallengeTrackerEditorCard(
     val lineCount = remember(currentCode) { currentCode.lines().size }
 
     val (diffBg, diffFg) = when (challenge.difficulty) {
+        ChallengeDifficulty.VERY_EASY -> if (isDark) Color(0xFF162D4C) to Color(0xFF7DD3FC) else Color(0xFFDBEAFE) to Color(0xFF1D4ED8)
         ChallengeDifficulty.EASY -> if (isDark) Color(0xFF133A2E) to Color(0xFF6EE7B7) else Color(0xFFD5F5E3) to Color(0xFF0F766E)
         ChallengeDifficulty.MEDIUM -> if (isDark) Color(0xFF3A2C12) to Color(0xFFFCD34D) else Color(0xFFFEF3C7) to Color(0xFFB45309)
         ChallengeDifficulty.HARD -> if (isDark) Color(0xFF2E1E44) to Color(0xFFC4B5FD) else Color(0xFFEDE9FE) to Color(0xFF6D28D9)
@@ -523,11 +524,30 @@ fun ChallengeSolvedDialog(
                 )
 
                 Text(
-                    text = "${reward.challenge.title} passed all test cases. Total Score: ${reward.newTotalPoints} pts.",
+                    text = if (reward.pointsAwarded > 0) {
+                        "${reward.challenge.title} passed all test cases. Total Score: ${reward.newTotalPoints} pts."
+                    } else {
+                        "${reward.challenge.title} passed all test cases again! Total Score: ${reward.newTotalPoints} pts."
+                    },
                     style = KlixTypography.bodySecondary.copy(fontSize = 14.sp),
                     color = KlixInkSecondary,
                     textAlign = TextAlign.Center
                 )
+
+                if (reward.batchCompleted && reward.nextBatchCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (isDark) Color(0xFF16302B) else Color(0xFFE6F7ED))
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "Set Cleared • ${reward.nextBatchCount} new challenges ready!",
+                            style = KlixTypography.caption.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
+                            color = if (isDark) Color(0xFF86EFAC) else Color(0xFF15803D)
+                        )
+                    }
+                }
 
                 if (isStreakClaimedToday && streakCount > 0) {
                     Row(

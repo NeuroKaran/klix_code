@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -83,6 +84,7 @@ fun DailyChallengesCarouselScreen(
     profileState: ChallengeProfileState,
     initialChallengeIndex: Int = 0,
     onSolveChallenge: (CodingChallenge) -> Unit,
+    onRefreshChallenges: (() -> Unit)? = null,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -94,6 +96,13 @@ fun DailyChallengesCarouselScreen(
         pageCount = { challenges.size }
     )
     var lastObservedPage by remember { mutableIntStateOf(safeInitial) }
+    val batchSignature = remember(challenges) { challenges.map { it.id } }
+    LaunchedEffect(batchSignature) {
+        if (pagerState.currentPage != 0 && challenges.isNotEmpty()) {
+            lastObservedPage = 0
+            pagerState.scrollToPage(0)
+        }
+    }
     LaunchedEffect(pagerState.currentPage) {
         if (pagerState.currentPage != lastObservedPage) {
             lastObservedPage = pagerState.currentPage
@@ -157,31 +166,64 @@ fun DailyChallengesCarouselScreen(
                     }
                 }
 
-                // Close (X) Button
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .shadow(
-                            elevation = 4.dp,
-                            shape = CircleShape,
-                            ambientColor = Color(0x180F172A),
-                            spotColor = Color(0x140F172A)
-                        )
-                        .clip(CircleShape)
-                        .background(if (isDark) Color(0xFF1E2638) else Color.White)
-                        .clickable {
-                            feedback.sheetClose()
-                            onClose()
-                        }
-                        .pressEffect(0.92f),
-                    contentAlignment = Alignment.Center
+                // Right Action Buttons: Refresh Set + Close (X)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close Daily Challenges",
-                        tint = KlixInkPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    if (onRefreshChallenges != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .shadow(
+                                    elevation = 4.dp,
+                                    shape = CircleShape,
+                                    ambientColor = Color(0x180F172A),
+                                    spotColor = Color(0x140F172A)
+                                )
+                                .clip(CircleShape)
+                                .background(if (isDark) Color(0xFF1E2638) else Color.White)
+                                .clickable {
+                                    feedback.softTap()
+                                    onRefreshChallenges()
+                                }
+                                .pressEffect(0.92f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Refresh Daily Challenges",
+                                tint = KlixInkPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .shadow(
+                                elevation = 4.dp,
+                                shape = CircleShape,
+                                ambientColor = Color(0x180F172A),
+                                spotColor = Color(0x140F172A)
+                            )
+                            .clip(CircleShape)
+                            .background(if (isDark) Color(0xFF1E2638) else Color.White)
+                            .clickable {
+                                feedback.sheetClose()
+                                onClose()
+                            }
+                            .pressEffect(0.92f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close Daily Challenges",
+                            tint = KlixInkPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
@@ -203,8 +245,13 @@ fun DailyChallengesCarouselScreen(
 
             val total = challenges.size.coerceAtLeast(1)
             val currentHumanIndex = (pagerState.currentPage + 1).coerceAtMost(total)
+            val subtitleText = if (profileState.totalCatalogCount > total) {
+                "Swipe to pick • $currentHumanIndex of $total • ${profileState.totalSolvedCount}/${profileState.totalCatalogCount} solved"
+            } else {
+                "Swipe to pick • $currentHumanIndex of $total"
+            }
             Text(
-                text = "Swipe to pick • $currentHumanIndex of $total",
+                text = subtitleText,
                 style = KlixTypography.bodyPrimary.copy(
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Medium
@@ -231,9 +278,13 @@ fun DailyChallengesCarouselScreen(
                         val progress = profileState.progressById[challenge.id]
                         val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
 
+                        val isSolvedInBatch = challenge.id in profileState.batchSolvedIds ||
+                            (profileState.cycleNumber == 1 && progress?.isSolved == true)
                         ChallengeSwipeCard(
                             challenge = challenge,
                             progress = progress,
+                            isSolved = isSolvedInBatch,
+                            isReplayRound = profileState.cycleNumber > 1,
                             pageIndex = page,
                             pageOffset = pageOffset,
                             onSolveClick = {
@@ -291,6 +342,8 @@ fun DailyChallengesCarouselScreen(
 private fun ChallengeSwipeCard(
     challenge: CodingChallenge,
     progress: ChallengeProgress?,
+    isSolved: Boolean,
+    isReplayRound: Boolean,
     pageIndex: Int,
     pageOffset: Float,
     onSolveClick: () -> Unit
@@ -308,6 +361,7 @@ private fun ChallengeSwipeCard(
     val mascotAlpha = (1f - pageOffset * 2.2f).coerceIn(0f, 1f)
 
     val (diffBg, diffFg) = when (challenge.difficulty) {
+        ChallengeDifficulty.VERY_EASY -> if (isDark) Color(0xFF162D4C) to Color(0xFF7DD3FC) else Color(0xFFDBEAFE) to Color(0xFF1D4ED8)
         ChallengeDifficulty.EASY -> if (isDark) Color(0xFF133A2E) to Color(0xFF6EE7B7) else Color(0xFFD5F5E3) to Color(0xFF0F766E)
         ChallengeDifficulty.MEDIUM -> if (isDark) Color(0xFF3A2C12) to Color(0xFFFCD34D) else Color(0xFFFEF3C7) to Color(0xFFB45309)
         ChallengeDifficulty.HARD -> if (isDark) Color(0xFF2E1E44) to Color(0xFFC4B5FD) else Color(0xFFEDE9FE) to Color(0xFF6D28D9)
@@ -319,8 +373,6 @@ private fun ChallengeSwipeCard(
         ChallengeLanguage.CPP -> R.drawable.ic_logo_cpp
         ChallengeLanguage.KOTLIN -> R.drawable.ic_logo_kotlin
     }
-
-    val isSolved = progress?.isSolved == true
 
     Box(
         modifier = Modifier
@@ -483,7 +535,8 @@ private fun ChallengeSwipeCard(
             // Optional Live Tracking Summary if user attempted or edited
             if (progress != null && (progress.attemptCount > 0 || progress.trackedCode.trim() != challenge.starterCode.trim())) {
                 val summaryText = when {
-                    progress.isSolved -> "Solved • ${progress.passedTests}/${progress.totalTests} tests passed • +${progress.pointsEarned} pts"
+                    isSolved -> "Solved • ${progress.passedTests}/${progress.totalTests} tests passed • +${challenge.points} pts"
+                    progress.isSolved && isReplayRound -> "Solved before • Replay for this round"
                     progress.attemptCount > 0 -> "Last run: ${progress.passedTests}/${progress.totalTests} tests passed • Draft saved"
                     else -> "Draft saved • ${progress.trackedCode.lines().size} lines tracked"
                 }
@@ -493,7 +546,7 @@ private fun ChallengeSwipeCard(
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
-                    color = if (progress.isSolved) {
+                    color = if (isSolved) {
                         if (isDark) Color(0xFF86EFAC) else Color(0xFF15803D)
                     } else {
                         KlixInkSecondary

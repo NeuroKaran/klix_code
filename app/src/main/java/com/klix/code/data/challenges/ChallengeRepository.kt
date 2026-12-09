@@ -10,6 +10,8 @@ interface ChallengeRepository {
     fun saveProgress(progressMap: Map<String, ChallengeProgress>)
     fun saveChallengeProgress(progress: ChallengeProgress)
     fun clearAllProgress()
+    fun loadFolderState(): ChallengeFolderState = ChallengeFolderState()
+    fun saveFolderState(state: ChallengeFolderState) {}
 }
 
 class ChallengeRepositoryImpl @JvmOverloads constructor(
@@ -19,6 +21,11 @@ class ChallengeRepositoryImpl @JvmOverloads constructor(
 
     private val storageFile: File
         get() = storageFileOverride ?: File(context.filesDir, "klix_challenges_progress.json")
+
+    private val folderStateFile: File
+        get() = storageFileOverride?.let {
+            File(it.parentFile, "${it.nameWithoutExtension}_folder.json")
+        } ?: File(context.filesDir, "klix_challenges_folder.json")
 
     @Synchronized
     override fun loadProgress(): Map<String, ChallengeProgress> {
@@ -50,12 +57,7 @@ class ChallengeRepositoryImpl @JvmOverloads constructor(
             progressMap.forEach { (id, progress) ->
                 root.put(id, progressToJson(progress))
             }
-            val tmpFile = File(file.parentFile, "${file.name}.tmp")
-            tmpFile.writeText(root.toString(2), Charsets.UTF_8)
-            if (!tmpFile.renameTo(file)) {
-                file.writeText(root.toString(2), Charsets.UTF_8)
-                tmpFile.delete()
-            }
+            writeJsonAtomically(file, root)
         } catch (_: Exception) {}
     }
 
@@ -71,6 +73,65 @@ class ChallengeRepositoryImpl @JvmOverloads constructor(
         val file = storageFile
         if (file.exists()) {
             file.delete()
+        }
+        val fFile = folderStateFile
+        if (fFile.exists()) {
+            fFile.delete()
+        }
+    }
+
+    @Synchronized
+    override fun loadFolderState(): ChallengeFolderState {
+        val file = folderStateFile
+        if (!file.exists()) return ChallengeFolderState()
+        return try {
+            val raw = file.readText(Charsets.UTF_8)
+            if (raw.isBlank()) return ChallengeFolderState()
+            val obj = JSONObject(raw)
+            ChallengeFolderState(
+                assignedDateKey = obj.optString("assignedDateKey", ""),
+                activeChallengeIds = jsonArrayToList(obj.optJSONArray("activeChallengeIds")),
+                batchCompletedIds = jsonArrayToList(obj.optJSONArray("batchCompletedIds")).toSet(),
+                cycleCompletedIds = jsonArrayToList(obj.optJSONArray("cycleCompletedIds")).toSet(),
+                cycleNumber = obj.optInt("cycleNumber", 1).coerceAtLeast(1)
+            )
+        } catch (_: Exception) {
+            ChallengeFolderState()
+        }
+    }
+
+    @Synchronized
+    override fun saveFolderState(state: ChallengeFolderState) {
+        val file = folderStateFile
+        try {
+            file.parentFile?.mkdirs()
+            val root = JSONObject().apply {
+                put("assignedDateKey", state.assignedDateKey)
+                put("activeChallengeIds", JSONArray(state.activeChallengeIds))
+                put("batchCompletedIds", JSONArray(state.batchCompletedIds.toList()))
+                put("cycleCompletedIds", JSONArray(state.cycleCompletedIds.toList()))
+                put("cycleNumber", state.cycleNumber.coerceAtLeast(1))
+            }
+            writeJsonAtomically(file, root)
+        } catch (_: Exception) {}
+    }
+
+    private fun writeJsonAtomically(file: File, root: JSONObject) {
+        val tmpFile = File(file.parentFile, "${file.name}.tmp")
+        tmpFile.writeText(root.toString(2), Charsets.UTF_8)
+        if (!tmpFile.renameTo(file)) {
+            file.writeText(root.toString(2), Charsets.UTF_8)
+            tmpFile.delete()
+        }
+    }
+
+    private fun jsonArrayToList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i, "")
+                if (item.isNotBlank()) add(item)
+            }
         }
     }
 

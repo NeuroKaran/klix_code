@@ -212,6 +212,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         StreakManager.refresh(applicationContext)
+        challengeViewModel.refreshIfNewDay()
     }
 
     private val viewModel: EditorViewModel by viewModels()
@@ -576,6 +577,7 @@ class MainActivity : ComponentActivity() {
                         val delayMs = StreakManager.getMillisUntilNextMidnight()
                         delay(delayMs + 500L)
                         StreakManager.refresh(applicationContext)
+                        challengeViewModel.refreshIfNewDay()
                         KlixWidgets.updateAll(applicationContext)
                     }
                 }
@@ -695,6 +697,7 @@ class MainActivity : ComponentActivity() {
                             showDailyStreakDialog = true
                         }
                         KlixWidgets.ACTION_OPEN_DAILY_CHALLENGES -> {
+                            challengeViewModel.refreshIfNewDay()
                             isDailyChallengesOpen = true
                         }
                         KlixWidgets.ACTION_OPEN_DUEL_ARENA -> {
@@ -1565,6 +1568,7 @@ class MainActivity : ComponentActivity() {
                                     challengeProfile = challengeProfile,
                                     onOpenDailyChallenges = {
                                         feedback.sheetOpen()
+                                        challengeViewModel.refreshIfNewDay()
                                         isDailyChallengesOpen = true
                                     },
                                     onOpenDuel = {
@@ -2062,6 +2066,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         },
+                        onRefreshChallenges = { challengeViewModel.refreshDailyChallenges() },
                         onClose = { isDailyChallengesOpen = false }
                     )
                 }
