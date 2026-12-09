@@ -1,9 +1,9 @@
 {
-  "versionCode": 29,
-  "versionName": "0.6.4",
+  "versionCode": 30,
+  "versionName": "0.6.5",
   "minSupportedVersionCode": 1,
-  "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.4.apk",
-  "releaseNotes": "• Tactile Sound & Haptics System: Original soothing acoustic cues, subtle vibrations, and a dedicated Sound & Haptics Settings studio with volume and strength controls\n• Mechanical Keyboard Typing Everywhere: Soft PBT mechanical switch audio across the Sora code editor, AI chat, terminal, search, and dialogs\n• 1-Minute Schulte Table Sprint & Block Memory SFX: Continuous 60-second multi-table Schulte sprint with total tables solved tracking, live countdown bar, and responsive game audio cues",
-  "releaseDate": "2026-12-04",
+  "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.5.apk",
+  "releaseNotes": "• Multimodal AI Chat Uploads: Attach photos, videos, and files directly in the AI chat composer\n• Unified 12-State Streak Widget & Auto-Claim: Redesigned 2x2 Glance home-screen widget and single-focus daily streak auto-claim prompt\n• Media-Routed SFX & UI Polish: Boosted audio routed to media stream, redesigned Update Available screen, and overlay touch-through fixes",
+  "releaseDate": "2026-12-09",
   "forceUpdate": false
 }
