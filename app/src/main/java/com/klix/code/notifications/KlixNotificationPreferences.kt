@@ -36,6 +36,8 @@ object KlixNotificationPreferences {
     private const val KEY_PRIMING_SHOWN = "rt_priming_shown"
     private const val KEY_PRIMING_DECLINED = "rt_priming_declined"
     private const val KEY_AWAITING_ENGAGEMENT = "rt_awaiting_engagement"
+    private const val KEY_NATIVE_PROMPT_ATTEMPTED = "rt_native_perm_attempted"
+    private const val KEY_NATIVE_PROMPT_PERMANENTLY_DENIED = "rt_native_perm_perm_denied"
 
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
@@ -107,7 +109,9 @@ object KlixNotificationPreferences {
             activeHourCounts = activeHours,
             primingShown = prefs.getBoolean(KEY_PRIMING_SHOWN, false),
             primingDeclined = prefs.getBoolean(KEY_PRIMING_DECLINED, false),
-            awaitingEngagementFromLastNotification = prefs.getBoolean(KEY_AWAITING_ENGAGEMENT, false)
+            awaitingEngagementFromLastNotification = prefs.getBoolean(KEY_AWAITING_ENGAGEMENT, false),
+            nativePermissionPromptAttempted = prefs.getBoolean(KEY_NATIVE_PROMPT_ATTEMPTED, false),
+            nativePermissionPermanentlyDenied = prefs.getBoolean(KEY_NATIVE_PROMPT_PERMANENTLY_DENIED, false)
         )
     }
 
@@ -262,6 +266,23 @@ object KlixNotificationPreferences {
         )
     }
 
+    fun recordNativePermissionOutcome(
+        context: Context,
+        granted: Boolean,
+        permanentlyDenied: Boolean
+    ) {
+        val current = loadRuntimeState(context)
+        saveRuntimeState(
+            context,
+            current.copy(
+                primingShown = true,
+                primingDeclined = !granted,
+                nativePermissionPromptAttempted = true,
+                nativePermissionPermanentlyDenied = if (granted) false else permanentlyDenied
+            )
+        )
+    }
+
     fun computeDaysSinceLastOpen(runtime: NotificationRuntimeState, nowMs: Long = System.currentTimeMillis()): Int {
         if (runtime.lastOpenedAppAtMs <= 0L) return 1
         val diff = (nowMs - runtime.lastOpenedAppAtMs).coerceAtLeast(0L)
@@ -297,6 +318,8 @@ object KlixNotificationPreferences {
             ?.putBoolean(KEY_PRIMING_SHOWN, state.primingShown)
             ?.putBoolean(KEY_PRIMING_DECLINED, state.primingDeclined)
             ?.putBoolean(KEY_AWAITING_ENGAGEMENT, state.awaitingEngagementFromLastNotification)
+            ?.putBoolean(KEY_NATIVE_PROMPT_ATTEMPTED, state.nativePermissionPromptAttempted)
+            ?.putBoolean(KEY_NATIVE_PROMPT_PERMANENTLY_DENIED, state.nativePermissionPermanentlyDenied)
             ?.apply()
     }
 

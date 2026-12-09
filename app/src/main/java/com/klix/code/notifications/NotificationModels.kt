@@ -110,7 +110,9 @@ data class NotificationRuntimeState(
     val activeHourCounts: Map<Int, Int> = emptyMap(),
     val primingShown: Boolean = false,
     val primingDeclined: Boolean = false,
-    val awaitingEngagementFromLastNotification: Boolean = false
+    val awaitingEngagementFromLastNotification: Boolean = false,
+    val nativePermissionPromptAttempted: Boolean = false,
+    val nativePermissionPermanentlyDenied: Boolean = false
 )
 
 enum class NotificationSuppressionReason {

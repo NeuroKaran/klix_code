@@ -19,7 +19,9 @@ import android.os.Bundle
 import com.klix.code.notifications.KlixNotificationManager
 import com.klix.code.notifications.KlixNotificationPreferences
 import com.klix.code.notifications.KlixNotificationScheduler
-import com.klix.code.notifications.NotificationPrimingDialog
+import com.klix.code.notifications.NotificationPermissionBentoCard
+import com.klix.code.notifications.NotificationPermissionPromptPolicy
+import androidx.core.app.ActivityCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -471,28 +473,44 @@ class MainActivity : ComponentActivity() {
                 var showDailyStreakDialog by rememberSaveable { mutableStateOf(false) }
                 var hasAutoPromptedStreakThisSession by rememberSaveable { mutableStateOf(false) }
                 var activeStreakUnlockedBanner by remember { mutableStateOf<StreakUnlockedEvent?>(null) }
-                var showNotificationPrimingDialog by rememberSaveable { mutableStateOf(false) }
+                var showNotificationPermissionCard by rememberSaveable { mutableStateOf(false) }
+                var appOpenEpoch by rememberSaveable { mutableStateOf(1) }
+                var dismissedInEpoch by rememberSaveable { mutableStateOf(0) }
+                var wasBackgrounded by rememberSaveable { mutableStateOf(false) }
+                var returningFromNativeSettings by rememberSaveable { mutableStateOf(false) }
+                var hasSystemNotificationPermission by remember {
+                    mutableStateOf(KlixNotificationManager.hasSystemPermission(applicationContext))
+                }
+                var lastNativePromptLaunchAtMs by remember { mutableStateOf(0L) }
                 var runnableWorkspaceFile by remember { mutableStateOf<File?>(null) }
 
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
                 ) { granted ->
-                    KlixNotificationPreferences.markPrimingOutcome(applicationContext, declined = !granted)
-                    if (granted) {
+                    val elapsedSinceLaunch = System.currentTimeMillis() - lastNativePromptLaunchAtMs
+                    val showRationale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ActivityCompat.shouldShowRequestPermissionRationale(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        )
+                    val permanentlyDenied = !granted && !showRationale
+                    KlixNotificationPreferences.recordNativePermissionOutcome(
+                        context = applicationContext,
+                        granted = granted,
+                        permanentlyDenied = permanentlyDenied
+                    )
+                    val enabledNow = granted || KlixNotificationManager.hasSystemPermission(applicationContext)
+                    hasSystemNotificationPermission = enabledNow
+                    showNotificationPermissionCard = false
+                    if (enabledNow) {
                         KlixNotificationPreferences.setEnabled(applicationContext, true)
                         KlixNotificationScheduler.reschedule(applicationContext)
-                    }
-                }
-
-                val maybePromptNotificationPriming: () -> Unit = {
-                    if (
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        !authUiState.shouldShowAuthGate &&
-                        isOnboardingCompleted &&
-                        !notifRuntimeState.primingShown &&
-                        !KlixNotificationManager.hasSystemPermission(applicationContext)
-                    ) {
-                        showNotificationPrimingDialog = true
+                    } else {
+                        dismissedInEpoch = appOpenEpoch
+                        if (permanentlyDenied && elapsedSinceLaunch in 0L..450L) {
+                            returningFromNativeSettings = true
+                            KlixNotificationManager.openNativeNotificationSettings(this@MainActivity)
+                        }
                     }
                 }
 
@@ -592,7 +610,6 @@ class MainActivity : ComponentActivity() {
                     if (activeStreakUnlockedBanner != null) {
                         delay(3400L)
                         activeStreakUnlockedBanner = null
-                        maybePromptNotificationPriming()
                     }
                 }
 
@@ -687,17 +704,99 @@ class MainActivity : ComponentActivity() {
                 // Check for updates every time the app is opened or brought to the foreground
                 DisposableEffect(Unit) {
                     val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_START) {
-                            updateViewModel.checkForUpdates(applicationContext, isManual = false)
-                            StreakManager.refresh(applicationContext)
-                            KlixWidgets.updateAll(applicationContext)
-                            KlixNotificationPreferences.recordAppOpened(applicationContext)
-                            KlixNotificationScheduler.reschedule(applicationContext)
+                        when (event) {
+                            Lifecycle.Event.ON_START -> {
+                                if (wasBackgrounded) {
+                                    wasBackgrounded = false
+                                    if (returningFromNativeSettings) {
+                                        returningFromNativeSettings = false
+                                    } else {
+                                        appOpenEpoch += 1
+                                    }
+                                }
+                                updateViewModel.checkForUpdates(applicationContext, isManual = false)
+                                StreakManager.refresh(applicationContext)
+                                KlixWidgets.updateAll(applicationContext)
+                                KlixNotificationPreferences.recordAppOpened(applicationContext)
+                                KlixNotificationScheduler.reschedule(applicationContext)
+                            }
+                            Lifecycle.Event.ON_RESUME -> {
+                                val enabledNow = KlixNotificationManager.hasSystemPermission(applicationContext)
+                                hasSystemNotificationPermission = enabledNow
+                                if (enabledNow) {
+                                    showNotificationPermissionCard = false
+                                    KlixNotificationPreferences.setEnabled(applicationContext, true)
+                                    KlixNotificationScheduler.reschedule(applicationContext)
+                                }
+                            }
+                            Lifecycle.Event.ON_STOP -> {
+                                if (!this@MainActivity.isChangingConfigurations) {
+                                    wasBackgrounded = true
+                                }
+                            }
+                            else -> Unit
                         }
                     }
                     this@MainActivity.lifecycle.addObserver(observer)
                     onDispose {
                         this@MainActivity.lifecycle.removeObserver(observer)
+                    }
+                }
+
+                // Prompt the user via Bento card whenever they open the app without native notification
+                // permission; stops permanently once enabled natively, and re-prompts on the next app open if ignored.
+                LaunchedEffect(
+                    authUiState.shouldShowAuthGate,
+                    isOnboardingCompleted,
+                    hasSystemNotificationPermission,
+                    appOpenEpoch,
+                    dismissedInEpoch,
+                    isUpdateDialogVisible,
+                    showDailyStreakDialog,
+                    showSandboxWarningDialog,
+                    showSandboxSetup,
+                    pendingToolchainPromptId,
+                    isAgentSettingsOpen
+                ) {
+                    if (authUiState.shouldShowAuthGate || !isOnboardingCompleted) return@LaunchedEffect
+                    if (hasSystemNotificationPermission || KlixNotificationManager.hasSystemPermission(applicationContext)) {
+                        hasSystemNotificationPermission = true
+                        showNotificationPermissionCard = false
+                        return@LaunchedEffect
+                    }
+                    if (isUpdateDialogVisible || showDailyStreakDialog || showSandboxWarningDialog ||
+                        showSandboxSetup || pendingToolchainPromptId != null || isAgentSettingsOpen
+                    ) {
+                        return@LaunchedEffect
+                    }
+                    if (!NotificationPermissionPromptPolicy.shouldShowPrompt(
+                            hasSystemPermission = false,
+                            appOpenEpoch = appOpenEpoch,
+                            dismissedInEpoch = dismissedInEpoch
+                        )
+                    ) {
+                        return@LaunchedEffect
+                    }
+
+                    delay(1_100L)
+
+                    val stillEligible = !authUiState.shouldShowAuthGate &&
+                        isOnboardingCompleted &&
+                        !KlixNotificationManager.hasSystemPermission(applicationContext) &&
+                        !isUpdateDialogVisible &&
+                        !showDailyStreakDialog &&
+                        !showSandboxWarningDialog &&
+                        !showSandboxSetup &&
+                        pendingToolchainPromptId == null &&
+                        !isAgentSettingsOpen
+
+                    if (stillEligible && NotificationPermissionPromptPolicy.shouldShowPrompt(
+                            hasSystemPermission = false,
+                            appOpenEpoch = appOpenEpoch,
+                            dismissedInEpoch = dismissedInEpoch
+                        )
+                    ) {
+                        showNotificationPermissionCard = true
                     }
                 }
 
@@ -2172,28 +2271,33 @@ class MainActivity : ComponentActivity() {
                         },
                         onKeepCoding = {
                             challengeViewModel.dismissRewardEvent()
-                            maybePromptNotificationPriming()
                         }
                     )
                 }
 
-                if (showNotificationPrimingDialog) {
-                    NotificationPrimingDialog(
-                        streakCount = streakState.streakCount,
-                        onAllowReminders = {
+                if (showNotificationPermissionCard && !hasSystemNotificationPermission) {
+                    NotificationPermissionBentoCard(
+                        onEnableClick = {
                             feedback.softTap()
-                            showNotificationPrimingDialog = false
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            if (KlixNotificationManager.canShowNativePermissionDialog(
+                                    activity = this@MainActivity,
+                                    runtime = notifRuntimeState
+                                )
+                            ) {
+                                showNotificationPermissionCard = false
+                                lastNativePromptLaunchAtMs = System.currentTimeMillis()
                                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
-                                KlixNotificationPreferences.markPrimingOutcome(applicationContext, declined = false)
-                                KlixNotificationScheduler.reschedule(applicationContext)
+                                showNotificationPermissionCard = false
+                                dismissedInEpoch = appOpenEpoch
+                                returningFromNativeSettings = true
+                                KlixNotificationManager.openNativeNotificationSettings(this@MainActivity)
                             }
                         },
-                        onDecline = {
+                        onDismiss = {
                             feedback.sheetClose()
-                            showNotificationPrimingDialog = false
-                            KlixNotificationPreferences.markPrimingOutcome(applicationContext, declined = true)
+                            showNotificationPermissionCard = false
+                            dismissedInEpoch = appOpenEpoch
                         }
                     )
                 }

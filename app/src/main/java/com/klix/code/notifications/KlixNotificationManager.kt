@@ -1,6 +1,7 @@
 package com.klix.code.notifications
 
 import android.Manifest
+import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,8 +9,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.annotation.DrawableRes
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -62,6 +66,62 @@ object KlixNotificationManager {
             true
         }
         return osGranted && NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    /**
+     * Returns true when the native one-tap Android POST_NOTIFICATIONS runtime dialog
+     * can still be presented in-app; false when we should redirect directly to native
+     * Android App Notification Settings instead.
+     */
+    fun canShowNativePermissionDialog(
+        activity: Activity?,
+        runtime: NotificationRuntimeState
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        if (activity == null) return false
+        val postGranted = ContextCompat.checkSelfPermission(
+            activity,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        // If runtime permission is already granted yet system notifications are off,
+        // the user disabled the app's master switch in Android Settings.
+        if (postGranted) return false
+        if (runtime.nativePermissionPermanentlyDenied) return false
+        if (!runtime.nativePermissionPromptAttempted) return true
+        return ActivityCompat.shouldShowRequestPermissionRationale(
+            activity,
+            Manifest.permission.POST_NOTIFICATIONS
+        )
+    }
+
+    fun openNativeNotificationSettings(context: Context) {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+            }
+        }.apply {
+            if (context !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: Throwable) {
+            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            try {
+                context.startActivity(fallback)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     fun showReengagementNotification(
