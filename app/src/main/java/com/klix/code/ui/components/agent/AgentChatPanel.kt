@@ -1362,74 +1362,14 @@ fun AgentChatPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.mascot_waving),
-                        contentDescription = "Klix Bot Waving",
-                        modifier = Modifier.size(68.dp)
+                    Text(
+                        text = "Klix AI Sessions",
+                        style = KlixTypography.sheetHeader,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = KlixInkPrimary
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "Klix AI Sessions",
-                            style = KlixTypography.sheetHeader,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = KlixInkPrimary
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // Pill chip [Chat Bubble] 3 Chats
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (isDark) Color(0xFF22293D) else Color(0xFFE2EDF7))
-                                    .border(1.dp, KlixBorderHairline, CircleShape)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ChatBubbleOutline,
-                                        contentDescription = null,
-                                        tint = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = "${sessions.size} Chat${if (sessions.size == 1) "" else "s"}",
-                                        style = KlixTypography.codePill,
-                                        color = KlixInkPrimary
-                                    )
-                                }
-                            }
-                            // Pill chip [Bolt] 50K Auto-Compacted
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (isDark) Color(0xFF22293D) else Color(0xFFE2EDF7))
-                                    .border(1.dp, KlixBorderHairline, CircleShape)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Bolt,
-                                        contentDescription = null,
-                                        tint = Color(0xFFFF9800),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "50K Auto-Compacted",
-                                        style = KlixTypography.codePill,
-                                        color = KlixInkPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
 
                 // Elevated Sheet (RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))

@@ -73,7 +73,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
@@ -81,7 +80,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
@@ -185,6 +183,7 @@ import androidx.compose.ui.text.style.TextAlign
 import com.klix.code.ui.components.glass.GlassCard
 import com.klix.code.ui.components.glass.GlassButton
 import com.klix.code.ui.components.glass.GlassBadge
+import com.klix.code.ui.components.glass.blockBackgroundTouches
 import com.klix.code.ui.components.glass.glassBorder
 import com.klix.code.ui.components.glass.pressEffect
 import com.klix.code.ui.theme.GlassSurfaceColor
@@ -528,9 +527,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val agentSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-                val terminalSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
                 // Central System Back & Edge Gesture Navigation Handler
                 val hasActiveOverlay = pendingUnsavedTabToClose != null ||
                     showAgentPromptDialog ||
@@ -594,14 +590,14 @@ class MainActivity : ComponentActivity() {
                         isTerminalOpen -> {
                             KlixTelemetry.recordBreadcrumb(
                                 category = "ui.navigation",
-                                message = "Back pressed: closed terminal bottom sheet"
+                                message = "Back pressed: closed terminal page"
                             )
                             isTerminalOpen = false
                         }
                         isAgentPanelOpen -> {
                             KlixTelemetry.recordBreadcrumb(
                                 category = "ui.navigation",
-                                message = "Back pressed: closed agent bottom sheet"
+                                message = "Back pressed: closed agent page"
                             )
                             isAgentPanelOpen = false
                         }
@@ -1555,97 +1551,93 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // Agent Chat Panel (Modal Bottom Sheet)
-                if (isAgentPanelOpen) {
+                // Agent Chat Panel (Full-Screen Overlay — closed only via Back or Close button)
+                AnimatedVisibility(
+                    visible = isAgentPanelOpen,
+                    enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = tween(260, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180))
+                ) {
                     val availableModels by agentViewModel.availableModels.collectAsState()
                     LaunchedEffect(agentSettings.activeProvider) {
                         agentViewModel.fetchModelsForProvider(agentSettings.activeProvider, forceRefresh = false)
                     }
-                    ModalBottomSheet(
-                        onDismissRequest = { isAgentPanelOpen = false },
-                        sheetState = agentSheetState,
-                        containerColor = DarkBg,
-                        dragHandle = null,
-                        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        AgentChatPanel(
-                            messages = agentMessages,
-                            status = agentStatus,
-                            statusMessage = agentStatusMessage,
-                            pendingApproval = agentPendingApproval,
-                            settings = agentSettings,
-                            totalTokens = agentPromptTokens + agentCompletionTokens,
-                            sessions = agentSessions,
-                            activeSessionId = agentActiveSessionId,
-                            availableFiles = agentAvailableFiles,
-                            availableSlashCommands = agentSlashCommands,
-                            availableModels = availableModels,
-                            pendingAttachments = agentPendingAttachments,
-                            isImportingAttachments = isImportingAttachments,
-                            attachmentWarning = attachmentWarning,
-                            onPickPhotosAndVideos = {
-                                mediaPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                                )
-                            },
-                            onPickFiles = {
-                                filePickerLauncher.launch(arrayOf("*/*"))
-                            },
-                            onRemoveAttachment = { id ->
-                                agentViewModel.removePendingAttachment(id)
-                            },
-                            onDismissAttachmentWarning = {
-                                agentViewModel.dismissAttachmentWarning()
-                            },
-                            onSelectModel = { modelId ->
-                                agentViewModel.updateSettings(agentSettings.copy(activeModel = modelId))
-                            },
-                            onOpenSlashCommandManager = { agentViewModel.toggleSlashCommandManager(true) },
-                            onCreateSession = { agentViewModel.createNewSession() },
-                            onSwitchSession = { id -> agentViewModel.switchSession(id) },
-                            onDeleteSession = { id -> agentViewModel.deleteSession(id) },
-                            onRenameSession = { id, title -> agentViewModel.renameSession(id, title) },
-                            onSendPrompt = { prompt -> agentViewModel.sendPrompt(prompt) },
-                            onApproveTool = {
-                                feedback.success()
-                                agentViewModel.approvePendingTool()
-                                viewModel.refreshTree()
-                            },
-                            onRejectTool = {
-                                feedback.toggle(false)
-                                agentViewModel.rejectPendingTool()
-                            },
-                            onAnswerQuestion = { answers ->
-                                feedback.softTap()
-                                agentViewModel.answerQuestion(answers)
-                            },
-                            onCancelTask = {
-                                feedback.toggle(false)
-                                agentViewModel.cancelTask()
-                            },
-                            onRetryLastMessage = {
-                                feedback.agentSend()
-                                agentViewModel.retryLastMessage()
-                            },
-                            onClearChat = {
-                                feedback.toggle(false)
-                                agentViewModel.clearChat()
-                            },
-                            onOpenSettings = {
-                                feedback.sheetOpen()
-                                agentViewModel.toggleSettings()
-                            },
-                            onReviewDiff = { diff ->
-                                feedback.softTap()
-                                agentViewModel.openReviewDiff(diff)
-                            },
-                            onClose = {
-                                feedback.sheetClose()
-                                isAgentPanelOpen = false
-                            }
-                        )
-                    }
+                    AgentChatPanel(
+                        messages = agentMessages,
+                        status = agentStatus,
+                        statusMessage = agentStatusMessage,
+                        pendingApproval = agentPendingApproval,
+                        settings = agentSettings,
+                        totalTokens = agentPromptTokens + agentCompletionTokens,
+                        sessions = agentSessions,
+                        activeSessionId = agentActiveSessionId,
+                        availableFiles = agentAvailableFiles,
+                        availableSlashCommands = agentSlashCommands,
+                        availableModels = availableModels,
+                        pendingAttachments = agentPendingAttachments,
+                        isImportingAttachments = isImportingAttachments,
+                        attachmentWarning = attachmentWarning,
+                        onPickPhotosAndVideos = {
+                            mediaPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                            )
+                        },
+                        onPickFiles = {
+                            filePickerLauncher.launch(arrayOf("*/*"))
+                        },
+                        onRemoveAttachment = { id ->
+                            agentViewModel.removePendingAttachment(id)
+                        },
+                        onDismissAttachmentWarning = {
+                            agentViewModel.dismissAttachmentWarning()
+                        },
+                        onSelectModel = { modelId ->
+                            agentViewModel.updateSettings(agentSettings.copy(activeModel = modelId))
+                        },
+                        onOpenSlashCommandManager = { agentViewModel.toggleSlashCommandManager(true) },
+                        onCreateSession = { agentViewModel.createNewSession() },
+                        onSwitchSession = { id -> agentViewModel.switchSession(id) },
+                        onDeleteSession = { id -> agentViewModel.deleteSession(id) },
+                        onRenameSession = { id, title -> agentViewModel.renameSession(id, title) },
+                        onSendPrompt = { prompt -> agentViewModel.sendPrompt(prompt) },
+                        onApproveTool = {
+                            feedback.success()
+                            agentViewModel.approvePendingTool()
+                            viewModel.refreshTree()
+                        },
+                        onRejectTool = {
+                            feedback.toggle(false)
+                            agentViewModel.rejectPendingTool()
+                        },
+                        onAnswerQuestion = { answers ->
+                            feedback.softTap()
+                            agentViewModel.answerQuestion(answers)
+                        },
+                        onCancelTask = {
+                            feedback.toggle(false)
+                            agentViewModel.cancelTask()
+                        },
+                        onRetryLastMessage = {
+                            feedback.agentSend()
+                            agentViewModel.retryLastMessage()
+                        },
+                        onClearChat = {
+                            feedback.toggle(false)
+                            agentViewModel.clearChat()
+                        },
+                        onOpenSettings = {
+                            feedback.sheetOpen()
+                            agentViewModel.toggleSettings()
+                        },
+                        onReviewDiff = { diff ->
+                            feedback.softTap()
+                            agentViewModel.openReviewDiff(diff)
+                        },
+                        onClose = {
+                            feedback.sheetClose()
+                            isAgentPanelOpen = false
+                        },
+                        modifier = Modifier.blockBackgroundTouches()
+                    )
                 }
 
                 // Agent Diff Review Dialog
@@ -1686,6 +1678,9 @@ class MainActivity : ComponentActivity() {
                         onRefreshModels = { provider, key, forceRefresh -> agentViewModel.fetchModelsForProvider(provider, key, forceRefresh = forceRefresh) },
                         sandboxManager = terminalViewModel.sandboxManager,
                         onRunCommandInTerminal = { cmd ->
+                            if (isAgentSettingsOpen) {
+                                agentViewModel.toggleSettings()
+                            }
                             isTerminalOpen = true
                             terminalViewModel.executeCommand(cmd)
                         },
@@ -1723,24 +1718,20 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // Terminal Bottom Sheet
-                if (isTerminalOpen) {
-                    ModalBottomSheet(
-                        onDismissRequest = { isTerminalOpen = false },
-                        sheetState = terminalSheetState,
-                        containerColor = DarkBg,
-                        dragHandle = null,
-                        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        TerminalView(
-                            viewModel = terminalViewModel,
-                            onClose = {
-                                feedback.sheetClose()
-                                isTerminalOpen = false
-                            }
-                        )
-                    }
+                // Terminal Page (Full-Screen Overlay — closed only via Back or Close button)
+                AnimatedVisibility(
+                    visible = isTerminalOpen,
+                    enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = tween(260, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180))
+                ) {
+                    TerminalView(
+                        viewModel = terminalViewModel,
+                        onClose = {
+                            feedback.sheetClose()
+                            isTerminalOpen = false
+                        },
+                        modifier = Modifier.blockBackgroundTouches()
+                    )
                 }
 
                 // Sandbox Setup Dialog
@@ -1748,6 +1739,9 @@ class MainActivity : ComponentActivity() {
                     SandboxSetupDialog(
                         sandboxManager = terminalViewModel.sandboxManager,
                         onRunCommandInTerminal = { cmd ->
+                            if (isAgentSettingsOpen) {
+                                agentViewModel.toggleSettings()
+                            }
                             isTerminalOpen = true
                             terminalViewModel.executeCommand(cmd)
                         },
