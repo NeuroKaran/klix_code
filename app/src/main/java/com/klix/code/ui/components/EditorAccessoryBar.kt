@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.klix.code.ui.adaptive.rememberKlixWindowSpec
 import com.klix.code.ui.components.glass.pressEffect
 import com.klix.code.ui.feedback.KlixFeedbackEvent
 import com.klix.code.ui.feedback.rememberKlixFeedback
@@ -39,6 +40,7 @@ fun EditorAccessoryBar(
 ) {
     val scrollState = rememberScrollState()
     val feedback = rememberKlixFeedback()
+    val isCompactHeight = rememberKlixWindowSpec().isCompactHeight
 
     val quickKeys = listOf(
         // Actions
@@ -74,11 +76,11 @@ fun EditorAccessoryBar(
 
     Row(
         modifier = modifier
-            .height(42.dp)
+            .height(if (isCompactHeight) 34.dp else 42.dp)
             .background(KlixSurfaceBentoGroup)
             .border(0.5.dp, KlixBorderHairline)
             .horizontalScroll(scrollState)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = if (isCompactHeight) 3.dp else 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

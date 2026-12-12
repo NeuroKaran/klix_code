@@ -8,12 +8,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -175,17 +178,24 @@ fun HomeDashboard(
 
     val displayStreakCount = if (streakCount > 0) streakCount else liveStreakState.streakCount
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(KlixBgRootGradient)
+            .background(KlixBgRootGradient),
+        contentAlignment = Alignment.TopCenter
     ) {
+        val useTwoPane = maxWidth >= 600.dp
+        val isCompactHeight = maxHeight < 480.dp
+        val horizontalPadding = if (useTwoPane) 28.dp else 20.dp
+
         LazyColumn(
             modifier = Modifier
+                .widthIn(max = 1040.dp)
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .displayCutoutPadding()
+                .padding(horizontal = horizontalPadding),
+            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 12.dp else 16.dp)
         ) {
             item { Spacer(modifier = Modifier.height(4.dp)) }
 
@@ -260,7 +270,7 @@ fun HomeDashboard(
                                     color = KlixInkPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 160.dp)
+                                    modifier = Modifier.widthIn(max = if (useTwoPane) 260.dp else 160.dp)
                                 )
                                 Icon(
                                     imageVector = Icons.Default.ArrowDropDown,
@@ -444,96 +454,90 @@ fun HomeDashboard(
                 }
             }
 
-            // 2. Interactive Daily Challenges Folder Card with Peeking Mascot
-            item {
-                DailyChallengesFolderCard(
-                    challenges = challenges,
-                    profileState = challengeProfile,
-                    onClick = onOpenDailyChallenges
-                )
-            }
+            if (useTwoPane) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1.05f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            DailyChallengesFolderCard(
+                                challenges = challenges,
+                                profileState = challengeProfile,
+                                onClick = onOpenDailyChallenges
+                            )
+                            DuelBentoCard(
+                                onClick = onOpenDuel
+                            )
+                        }
 
-            // 2b. 1v1 Coding Duel Bento Card
-            item {
-                DuelBentoCard(
-                    onClick = onOpenDuel
-                )
-            }
-
-            // 3. Recent Workspaces Section
-            item {
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Recent Workspaces",
-                        style = KlixTypography.sectionHeader,
-                        color = KlixInkPrimary
-                    )
-
-                    Text(
-                        text = "+ New",
-                        style = KlixTypography.bodySecondary,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F),
-                        modifier = Modifier
-                            .clickable(onClick = {
+                        RecentWorkspacesSection(
+                            displayWorkspaces = displayWorkspaces,
+                            workspaces = workspaces,
+                            activeWorkspace = activeWorkspace,
+                            currentWorkspaceName = currentWorkspaceName,
+                            isDark = isDark,
+                            onCreateClick = {
                                 feedback.softTap()
                                 showCreateWorkspaceDialog = true
-                            })
-                            .padding(4.dp)
-                    )
-                }
-            }
-
-            // Realtime Recent Workspaces List
-            if (displayWorkspaces.isEmpty()) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(KlixSurfaceCardItem)
-                            .padding(vertical = 24.dp, horizontal = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "No recent workspaces yet",
-                            style = KlixTypography.bodySecondary,
-                            color = KlixInkSecondary
+                            },
+                            onSelectWorkspace = onSelectWorkspace,
+                            onSelectProject = onSelectProject,
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .padding(top = 6.dp)
                         )
                     }
                 }
             } else {
+                // 2. Interactive Daily Challenges Folder Card with Peeking Mascot
                 item {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        displayWorkspaces.forEach { ws ->
-                            val isActive = activeWorkspace?.id == ws.id || (activeWorkspace == null && ws.name == currentWorkspaceName)
-                            RecentWorkspaceRow(
-                                name = ws.name,
-                                logoRes = getWorkspaceIconRes(ws.name),
-                                isActive = isActive,
-                                onClick = {
-                                    feedback.softTap()
-                                    val match = workspaces.find { it.id == ws.id }
-                                    if (match != null) {
-                                        onSelectWorkspace(match.id)
-                                    } else {
-                                        onSelectProject(ws.rootUri, ws.name)
-                                    }
-                                }
-                            )
-                        }
-                    }
+                    DailyChallengesFolderCard(
+                        challenges = challenges,
+                        profileState = challengeProfile,
+                        onClick = onOpenDailyChallenges
+                    )
+                }
+
+                // 2b. 1v1 Coding Duel Bento Card
+                item {
+                    DuelBentoCard(
+                        onClick = onOpenDuel
+                    )
+                }
+
+                // 3. Recent Workspaces Section
+                item {
+                    RecentWorkspacesSection(
+                        displayWorkspaces = displayWorkspaces,
+                        workspaces = workspaces,
+                        activeWorkspace = activeWorkspace,
+                        currentWorkspaceName = currentWorkspaceName,
+                        isDark = isDark,
+                        onCreateClick = {
+                            feedback.softTap()
+                            showCreateWorkspaceDialog = true
+                        },
+                        onSelectWorkspace = onSelectWorkspace,
+                        onSelectProject = onSelectProject,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp)
+                    )
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(96.dp)) }
+            item {
+                Spacer(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .height(if (isCompactHeight) 74.dp else 92.dp)
+                )
+            }
         }
 
         // Dialog for setting user name (preserved for personalization)
@@ -660,6 +664,86 @@ fun HomeDashboard(
                 },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
+        }
+    }
+}
+
+@Composable
+private fun RecentWorkspacesSection(
+    displayWorkspaces: List<SandboxWorkspace>,
+    workspaces: List<SandboxWorkspace>,
+    activeWorkspace: SandboxWorkspace?,
+    currentWorkspaceName: String,
+    isDark: Boolean,
+    onCreateClick: () -> Unit,
+    onSelectWorkspace: (String) -> Unit,
+    onSelectProject: (Uri, String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val feedback = rememberKlixFeedback()
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Recent Workspaces",
+                style = KlixTypography.sectionHeader,
+                color = KlixInkPrimary
+            )
+
+            Text(
+                text = "+ New",
+                style = KlixTypography.bodySecondary,
+                fontWeight = FontWeight.Bold,
+                color = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F),
+                modifier = Modifier
+                    .clickable(onClick = onCreateClick)
+                    .padding(4.dp)
+            )
+        }
+
+        if (displayWorkspaces.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(KlixSurfaceCardItem)
+                    .padding(vertical = 24.dp, horizontal = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No recent workspaces yet",
+                    style = KlixTypography.bodySecondary,
+                    color = KlixInkSecondary
+                )
+            }
+        } else {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                displayWorkspaces.forEach { ws ->
+                    val isActive = activeWorkspace?.id == ws.id || (activeWorkspace == null && ws.name == currentWorkspaceName)
+                    RecentWorkspaceRow(
+                        name = ws.name,
+                        logoRes = getWorkspaceIconRes(ws.name),
+                        isActive = isActive,
+                        onClick = {
+                            feedback.softTap()
+                            val match = workspaces.find { it.id == ws.id }
+                            if (match != null) {
+                                onSelectWorkspace(match.id)
+                            } else {
+                                onSelectProject(ws.rootUri, ws.name)
+                            }
+                        }
+                    )
+                }
+            }
         }
     }
 }

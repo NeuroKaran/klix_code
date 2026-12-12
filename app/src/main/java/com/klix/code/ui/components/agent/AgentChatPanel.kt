@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -324,11 +325,21 @@ fun AgentChatPanel(
         }
     } else emptyList()
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(KlixBgRootGradient)
-            .imePadding()
+            .displayCutoutPadding()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val isCompactHeight = maxHeight < 480.dp
+        val isWide = maxWidth >= 600.dp
+
+    Column(
+        modifier = Modifier
+            .widthIn(max = if (isWide) 840.dp else androidx.compose.ui.unit.Dp.Unspecified)
+            .fillMaxSize()
     ) {
         // Auto-close "+" composer menu if typing triggers @ or / autocomplete
         LaunchedEffect(isTaggingActive, isSlashCommandActive) {
@@ -342,7 +353,7 @@ fun AgentChatPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = if (isCompactHeight) 6.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1039,7 +1050,7 @@ fun AgentChatPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .padding(horizontal = 14.dp, vertical = if (isCompactHeight) 4.dp else 8.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -1212,6 +1223,7 @@ fun AgentChatPanel(
                 }
             }
         }
+    }
     }
 
     previewAttachment?.let { attachment ->
@@ -1648,12 +1660,13 @@ private fun EmptyAgentState(
         modifier = Modifier.fillMaxSize()
     ) {
         val viewportHeight = maxHeight
+        val isCompactHeight = viewportHeight < 360.dp
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = viewportHeight)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(horizontal = 24.dp, vertical = if (isCompactHeight) 10.dp else 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(modifier = Modifier.weight(0.85f))
@@ -1663,15 +1676,15 @@ private fun EmptyAgentState(
                 painter = painterResource(id = R.drawable.klix_logo),
                 contentDescription = "Klix AI",
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(if (isCompactHeight) 36.dp else 44.dp)
                     .clip(CircleShape)
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 14.dp))
             Text(
                 text = "What shall we do?",
                 style = KlixTypography.sheetHeader.copy(
-                    fontSize = 26.sp,
-                    lineHeight = 32.sp,
+                    fontSize = if (isCompactHeight) 22.sp else 26.sp,
+                    lineHeight = if (isCompactHeight) 26.sp else 32.sp,
                     letterSpacing = (-0.4).sp
                 ),
                 fontWeight = FontWeight.Bold,
@@ -1679,7 +1692,7 @@ private fun EmptyAgentState(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 28.dp))
             Spacer(modifier = Modifier.weight(0.45f))
 
             // Clean borderless icon + prompt rows inspired by Gemini's starter prompts

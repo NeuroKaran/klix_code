@@ -8,9 +8,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -165,10 +168,11 @@ fun TerminalView(
         }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(KlixBgRootGradient)
+            .displayCutoutPadding()
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown &&
                     event.isCtrlPressed &&
@@ -182,9 +186,18 @@ fun TerminalView(
                 }
             }
             .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val isCompactHeight = maxHeight < 480.dp
+        val isWide = maxWidth >= 600.dp
+
+    Column(
+        modifier = Modifier
+            .widthIn(max = if (isWide) 960.dp else androidx.compose.ui.unit.Dp.Unspecified)
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = if (isCompactHeight) 6.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 12.dp)
     ) {
         // 1. Top Header Row: "Linux Terminal" + Close Button
         Row(
@@ -196,14 +209,18 @@ fun TerminalView(
         ) {
             Text(
                 text = "Linux Terminal",
-                style = KlixTypography.screenTitle,
+                style = if (isCompactHeight) {
+                    KlixTypography.screenTitle.copy(fontSize = 19.sp, lineHeight = 24.sp)
+                } else {
+                    KlixTypography.screenTitle
+                },
                 color = KlixInkPrimary
             )
 
             IconButton(
                 onClick = onClose,
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(if (isCompactHeight) 32.dp else 36.dp)
                     .clip(CircleShape)
                     .background(KlixSurfaceCardItem)
                     .border(1.dp, KlixBorderHairline, CircleShape)
@@ -217,7 +234,8 @@ fun TerminalView(
             }
         }
 
-        // 2. Tab Strip (Horizontal scrollable row of pill tabs, 38.dp height, RoundedCornerShape(19.dp))
+        // 2. Tab Strip (Horizontal scrollable row of pill tabs)
+        val tabHeight = if (isCompactHeight) 32.dp else 38.dp
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -236,7 +254,7 @@ fun TerminalView(
 
                 Box(
                     modifier = Modifier
-                        .height(38.dp)
+                        .height(tabHeight)
                         .clip(RoundedCornerShape(19.dp))
                         .background(if (isActive) (if (isDark) Color(0xFF1E2638) else Color(0xFFFFFFFF)) else (if (isDark) Color(0xFF121521) else Color(0xFFE2EDF7)))
                         .border(
@@ -296,7 +314,7 @@ fun TerminalView(
             // Quick Add Tab Button
             Box(
                 modifier = Modifier
-                    .height(38.dp)
+                    .height(tabHeight)
                     .clip(RoundedCornerShape(19.dp))
                     .background(if (isDark) Color(0xFF121521) else Color(0xFFE2EDF7))
                     .border(1.dp, KlixBorderHairline, RoundedCornerShape(19.dp))
@@ -428,14 +446,16 @@ fun TerminalView(
         // 4. Shortcuts Section
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 4.dp else 8.dp)
         ) {
-            Text(
-                text = "Shortcuts",
-                style = KlixTypography.bodyPrimary,
-                fontWeight = FontWeight.Bold,
-                color = KlixInkPrimary
-            )
+            if (!isCompactHeight) {
+                Text(
+                    text = "Shortcuts",
+                    style = KlixTypography.bodyPrimary,
+                    fontWeight = FontWeight.Bold,
+                    color = KlixInkPrimary
+                )
+            }
 
             Row(
                 modifier = Modifier
@@ -518,7 +538,7 @@ fun TerminalView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(if (isCompactHeight) 44.dp else 52.dp)
                 .clip(RoundedCornerShape(26.dp))
                 .background(KlixSurfaceCardItem)
                 .border(
@@ -681,6 +701,7 @@ fun TerminalView(
                 }
             }
         }
+    }
     }
 
     // Rename Terminal Dialog

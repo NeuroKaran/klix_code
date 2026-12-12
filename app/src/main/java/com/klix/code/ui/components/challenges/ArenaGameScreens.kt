@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -106,7 +108,9 @@ fun ArenaCountdownScreen(
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = 460.dp)
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .shadow(14.dp, RoundedCornerShape(28.dp))
                 .clip(RoundedCornerShape(28.dp))
                 .background(cardBg)
@@ -222,15 +226,22 @@ fun SchulteTableGameScreen(
     } else 0f
     val isUrgent = remainingMs in 1L..10_000L
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .blockBackgroundTouches()
             .background(KlixBgRootGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .displayCutoutPadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    Column(
+        modifier = Modifier
+            .widthIn(max = 880.dp)
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         ArenaGameTopBar(
             title = "Schulte ${state.gridSize}×${state.gridSize}",
@@ -343,16 +354,17 @@ fun SchulteTableGameScreen(
             else -> 20.sp
         }
 
-        // Dynamic N x N Tactile Grid (2x2, 3x3, or 5x5)
-        Box(
+        // Dynamic N x N Tactile Grid (2x2, 3x3, or 5x5) constrained to fit both portrait & landscape
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
+            val boardSize = minOf(maxWidth, maxHeight).coerceAtMost(500.dp)
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .size(boardSize)
                     .shadow(10.dp, RoundedCornerShape(24.dp))
                     .clip(RoundedCornerShape(24.dp))
                     .background(cardBg)
@@ -411,6 +423,7 @@ fun SchulteTableGameScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -424,15 +437,22 @@ fun BlockMemoryGameScreen(
     val isDark = LocalIsDarkTheme.current
     val cardBg = if (isDark) Color(0xFF161D2E) else Color.White
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .blockBackgroundTouches()
             .background(KlixBgRootGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .displayCutoutPadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    Column(
+        modifier = Modifier
+            .widthIn(max = 880.dp)
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         ArenaGameTopBar(
             title = "Block Memory",
@@ -544,16 +564,17 @@ fun BlockMemoryGameScreen(
             }
         }
 
-        // Dynamic N x N Memory Grid
-        Box(
+        // Dynamic N x N Memory Grid constrained to fit both portrait & landscape
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            BoxWithConstraints(
+            val boardSize = minOf(maxWidth, maxHeight).coerceAtMost(500.dp)
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .size(boardSize)
                     .shadow(10.dp, RoundedCornerShape(26.dp))
                     .clip(RoundedCornerShape(26.dp))
                     .background(cardBg)
@@ -604,6 +625,7 @@ fun BlockMemoryGameScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -638,16 +660,26 @@ fun CodingSprintDuelScreen(
     val totalSec = (remainingMs / 1000L).toInt()
     val timerText = String.format(java.util.Locale.US, "%02d:%02d", totalSec / 60, totalSec % 60)
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .blockBackgroundTouches()
             .background(KlixBgRootGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .displayCutoutPadding()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val useSideBySide = maxWidth >= 600.dp
+        val isCompactHeight = maxHeight < 480.dp
+
+    Column(
+        modifier = Modifier
+            .widthIn(max = 1040.dp)
+            .fillMaxSize()
+            .padding(horizontal = 14.dp, vertical = if (isCompactHeight) 6.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 8.dp)
     ) {
         ArenaGameTopBar(
             title = state.challenge.shortTitle,
@@ -693,38 +725,59 @@ fun CodingSprintDuelScreen(
             }
         }
 
-        // Collapsible Problem Description Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(KlixSurfaceBentoGroup)
-                .clickable { showProblemDrawer = !showProblemDrawer }
-                .padding(horizontal = 12.dp, vertical = 9.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+        val problemCard: @Composable (Modifier) -> Unit = { mod ->
+            Column(
+                modifier = mod
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(KlixSurfaceBentoGroup)
+                    .clickable { showProblemDrawer = !showProblemDrawer }
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
             ) {
-                Text(
-                    text = "${state.challenge.title} (${state.challenge.fileName})",
-                    style = KlixTypography.cardTitle.copy(fontSize = 13.5.sp),
-                    color = KlixInkPrimary
-                )
-                Icon(
-                    imageVector = if (showProblemDrawer) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = null,
-                    tint = KlixInkSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${state.challenge.title} (${state.challenge.fileName})",
+                        style = KlixTypography.cardTitle.copy(fontSize = 13.5.sp),
+                        color = KlixInkPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = if (showProblemDrawer) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = KlixInkSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                AnimatedVisibility(visible = showProblemDrawer) {
+                    Text(
+                        text = state.challenge.description,
+                        style = KlixTypography.bodySecondary.copy(fontSize = 12.sp),
+                        color = KlixInkSecondary,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
             }
-            AnimatedVisibility(visible = showProblemDrawer) {
-                Text(
-                    text = state.challenge.description,
-                    style = KlixTypography.bodySecondary.copy(fontSize = 12.sp),
-                    color = KlixInkSecondary,
-                    modifier = Modifier.padding(top = 4.dp)
+        }
+
+        val editorBox: @Composable (Modifier) -> Unit = { mod ->
+            Box(
+                modifier = mod
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(1.dp, KlixBorderHairline, RoundedCornerShape(18.dp))
+                    .background(if (isDark) Color(0xFF0F1422) else Color.White)
+            ) {
+                SoraEditorView(
+                    content = state.code,
+                    extension = state.challenge.language.extension,
+                    isWordWrap = true,
+                    fontSizeSp = 13.5f,
+                    onContentChange = onCodeChange,
+                    onCursorChange = { _, _ -> },
+                    controller = editorController,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
         }
@@ -761,24 +814,34 @@ fun CodingSprintDuelScreen(
             }
         }
 
-        // Embedded Sora Editor
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .border(1.dp, KlixBorderHairline, RoundedCornerShape(18.dp))
-                .background(if (isDark) Color(0xFF0F1422) else Color.White)
-        ) {
-            SoraEditorView(
-                content = state.code,
-                extension = state.challenge.language.extension,
-                isWordWrap = true,
-                fontSizeSp = 13.5f,
-                onContentChange = onCodeChange,
-                onCursorChange = { _, _ -> },
-                controller = editorController,
-                modifier = Modifier.fillMaxSize()
+        if (useSideBySide) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(260.dp)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    problemCard(Modifier.fillMaxWidth())
+                }
+                editorBox(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+            }
+        } else {
+            problemCard(Modifier.fillMaxWidth())
+            editorBox(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             )
         }
 
@@ -1003,6 +1066,7 @@ fun CodingSprintDuelScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -1039,6 +1103,7 @@ fun ArenaMatchResultScreen(
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = 460.dp)
                 .fillMaxWidth()
                 .shadow(14.dp, RoundedCornerShape(28.dp))
                 .clip(RoundedCornerShape(28.dp))

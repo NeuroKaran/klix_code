@@ -16,13 +16,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -109,19 +112,22 @@ fun KlixOnboardingScreen(
 
     val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(OnboardingColors.backgroundGradient(isDark))
     ) {
+        val isCompactHeight = maxHeight < 480.dp
+
         // Shared Minimal Drifting Ambient Background
         DriftingAmbientBackground(isDark = isDark)
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .displayCutoutPadding()
                 .navigationBarsPadding()
-                .padding(bottom = 24.dp)
+                .padding(bottom = if (isCompactHeight) 10.dp else 24.dp)
                 .graphicsLayer { alpha = screenAlpha }
                 .pointerInput(currentPage, isInstalling, showKeyInputDialog) {
                     if (isInstalling || showKeyInputDialog) return@pointerInput
@@ -161,13 +167,15 @@ fun KlixOnboardingScreen(
                     currentPage == 1 -> { { goToPage(2) } }
                     currentPage == 2 -> { { goToPage(3) } }
                     else -> null
-                }
+                },
+                modifier = Modifier.widthIn(max = 840.dp)
             )
 
             // Smooth Fade Out + Fade In across onboarding pages
             AnimatedContent(
                 targetState = currentPage,
                 modifier = Modifier
+                    .widthIn(max = 840.dp)
                     .fillMaxWidth()
                     .weight(1f),
                 transitionSpec = {
@@ -214,7 +222,7 @@ fun KlixOnboardingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 14.dp))
 
             // Shared 4-dot Progress Rail with smooth sliding & expanding capsule animation
             OnboardingProgressRail(
@@ -222,11 +230,12 @@ fun KlixOnboardingScreen(
                 isDark = isDark
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 16.dp))
 
             // Bottom Primary Action Pill + Optional Secondary Action on Page 3
             Column(
                 modifier = Modifier
+                    .widthIn(max = 420.dp)
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally

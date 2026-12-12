@@ -3,7 +3,12 @@ package com.klix.code
 import com.klix.code.R
 import com.klix.code.ui.theme.LocalIsDarkTheme
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.PlayArrow
+import com.klix.code.ui.adaptive.KlixAdaptiveRoot
 import com.klix.code.ui.components.HomeDashboard
 import com.klix.code.ui.components.NavTab
 import com.klix.code.ui.components.agent.KlixBuddyCompanionCard
@@ -318,6 +323,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             KlixTheme {
+                KlixAdaptiveRoot { windowSpec ->
                 val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
                 val scope = rememberCoroutineScope()
                 val feedback = rememberKlixFeedback()
@@ -350,6 +356,7 @@ class MainActivity : ComponentActivity() {
                 var showRecentProjectsDialog by remember { mutableStateOf(false) }
                 var isAgentPanelOpen by remember { mutableStateOf(false) }
                 var isTerminalOpen by remember { mutableStateOf(false) }
+                var isSideTreeOpen by rememberSaveable { mutableStateOf(true) }
                 var isDailyChallengesOpen by rememberSaveable { mutableStateOf(false) }
                 var isArenaOpen by rememberSaveable { mutableStateOf(false) }
                 var isOverflowMenuExpanded by rememberSaveable { mutableStateOf(false) }
@@ -1033,14 +1040,177 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         RootFlowDestination.MAIN -> {
+                            val useDockedSidePanels = windowSpec.useSplitWorkspace && openTabs.isNotEmpty()
+                            val isCompactHeight = windowSpec.isCompactHeight
+
+                            val renderFileTree: @Composable (Modifier, Boolean) -> Unit = { treeModifier, isDocked ->
+                                FileTreeView(
+                                    modifier = treeModifier,
+                                    rootNode = fileTree,
+                                    activeFileUri = activeTabUri,
+                                    currentProjectName = activeWorkspace?.name ?: currentProject?.name,
+                                    activeWorkspace = activeWorkspace,
+                                    workspaces = allWorkspaces,
+                                    onSelectWorkspace = { id -> viewModel.switchWorkspace(id) },
+                                    onCreateWorkspace = { name -> viewModel.createWorkspace(name) },
+                                    onDeleteWorkspace = { id ->
+                                        terminalViewModel.onWorkspaceDeleted(id)
+                                        agentViewModel.onWorkspaceDeleted(id)
+                                        viewModel.deleteWorkspace(id)
+                                    },
+                                    isSandboxInstalled = isSandboxInstalled,
+                                    isUpdateAvailable = updateState is UpdateUIState.Available,
+                                    onShowSandboxWarning = {
+                                        showSandboxWarningDialog = true
+                                    },
+                                    onConfigureSandbox = {
+                                        if (!isDocked) scope.launch { drawerState.close() }
+                                        terminalViewModel.openSetupDialog()
+                                    },
+                                    onOpenSandboxWorkspace = {
+                                        if (!isSandboxInstalled) {
+                                            showSandboxWarningDialog = true
+                                        } else {
+                                            viewModel.openSandboxWorkspace()
+                                        }
+                                    },
+                                    onCheckForUpdates = {
+                                        updateViewModel.checkForUpdates(applicationContext, isManual = true)
+                                    },
+                                    onOpenStreak = {
+                                        showDailyStreakDialog = true
+                                    },
+                                    onOpenSettings = {
+                                        if (!isDocked) scope.launch { drawerState.close() }
+                                        agentViewModel.toggleSettings()
+                                    },
+                                    onFileClick = { fileNode ->
+                                        viewModel.openFile(fileNode)
+                                        if (!isDocked) scope.launch { drawerState.close() }
+                                    },
+                                    onCreateFile = { parentUri, name ->
+                                        if (!isSandboxInstalled) {
+                                            showSandboxWarningDialog = true
+                                        } else {
+                                            viewModel.createFile(parentUri, name)
+                                        }
+                                    },
+                                    onCreateDirectory = { parentUri, name ->
+                                        if (!isSandboxInstalled) {
+                                            showSandboxWarningDialog = true
+                                        } else {
+                                            viewModel.createDirectory(parentUri, name)
+                                        }
+                                    },
+                                    onDeleteNode = { node ->
+                                        viewModel.deleteNode(node)
+                                    },
+                                    onRenameNode = { node, newName ->
+                                        viewModel.renameNode(node, newName)
+                                    },
+                                    onRefresh = {
+                                        viewModel.refreshTree()
+                                    },
+                                    isDockedSidebar = isDocked
+                                )
+                            }
+
+                            val availableModels by agentViewModel.availableModels.collectAsState()
+                            LaunchedEffect(agentSettings.activeProvider, isAgentPanelOpen) {
+                                if (isAgentPanelOpen) {
+                                    agentViewModel.fetchModelsForProvider(agentSettings.activeProvider, forceRefresh = false)
+                                }
+                            }
+
+                            val renderAgentPanel: @Composable (Modifier) -> Unit = { panelModifier ->
+                                AgentChatPanel(
+                                    messages = agentMessages,
+                                    status = agentStatus,
+                                    statusMessage = agentStatusMessage,
+                                    pendingApproval = agentPendingApproval,
+                                    settings = agentSettings,
+                                    totalTokens = agentPromptTokens + agentCompletionTokens,
+                                    sessions = agentSessions,
+                                    activeSessionId = agentActiveSessionId,
+                                    availableFiles = agentAvailableFiles,
+                                    availableSlashCommands = agentSlashCommands,
+                                    availableModels = availableModels,
+                                    pendingAttachments = agentPendingAttachments,
+                                    isImportingAttachments = isImportingAttachments,
+                                    attachmentWarning = attachmentWarning,
+                                    onPickPhotosAndVideos = {
+                                        mediaPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                        )
+                                    },
+                                    onPickFiles = {
+                                        filePickerLauncher.launch(arrayOf("*/*"))
+                                    },
+                                    onRemoveAttachment = { id ->
+                                        agentViewModel.removePendingAttachment(id)
+                                    },
+                                    onDismissAttachmentWarning = {
+                                        agentViewModel.dismissAttachmentWarning()
+                                    },
+                                    onSelectModel = { modelId ->
+                                        agentViewModel.updateSettings(agentSettings.copy(activeModel = modelId))
+                                    },
+                                    onOpenSlashCommandManager = { agentViewModel.toggleSlashCommandManager(true) },
+                                    onCreateSession = { agentViewModel.createNewSession() },
+                                    onSwitchSession = { id -> agentViewModel.switchSession(id) },
+                                    onDeleteSession = { id -> agentViewModel.deleteSession(id) },
+                                    onRenameSession = { id, title -> agentViewModel.renameSession(id, title) },
+                                    onSendPrompt = { prompt -> agentViewModel.sendPrompt(prompt) },
+                                    onApproveTool = {
+                                        feedback.success()
+                                        agentViewModel.approvePendingTool()
+                                        viewModel.refreshTree()
+                                    },
+                                    onRejectTool = {
+                                        feedback.toggle(false)
+                                        agentViewModel.rejectPendingTool()
+                                    },
+                                    onAnswerQuestion = { answers ->
+                                        feedback.softTap()
+                                        agentViewModel.answerQuestion(answers)
+                                    },
+                                    onCancelTask = {
+                                        feedback.toggle(false)
+                                        agentViewModel.cancelTask()
+                                    },
+                                    onRetryLastMessage = {
+                                        feedback.agentSend()
+                                        agentViewModel.retryLastMessage()
+                                    },
+                                    onClearChat = {
+                                        feedback.toggle(false)
+                                        agentViewModel.clearChat()
+                                    },
+                                    onOpenSettings = {
+                                        feedback.sheetOpen()
+                                        agentViewModel.toggleSettings()
+                                    },
+                                    onReviewDiff = { diff ->
+                                        feedback.softTap()
+                                        agentViewModel.openReviewDiff(diff)
+                                    },
+                                    onClose = {
+                                        feedback.sheetClose()
+                                        isAgentPanelOpen = false
+                                    },
+                                    modifier = panelModifier
+                                )
+                            }
+
                             Box(modifier = Modifier.fillMaxSize()) {
                     ModalNavigationDrawer(
                     drawerState = drawerState,
-                    gesturesEnabled = (openTabs.isEmpty() && !hasActiveOverlay && !isUpdateDialogVisible) || drawerState.isOpen,
+                    gesturesEnabled = !useDockedSidePanels && ((openTabs.isEmpty() && !hasActiveOverlay && !isUpdateDialogVisible) || drawerState.isOpen),
                     drawerContent = {
                         val drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
                         ModalDrawerSheet(
                             modifier = Modifier
+                                .widthIn(max = 340.dp)
                                 .fillMaxWidth(0.84f)
                                 .fillMaxHeight(),
                             drawerShape = drawerShape,
@@ -1048,398 +1218,407 @@ class MainActivity : ComponentActivity() {
                             drawerTonalElevation = 0.dp,
                             windowInsets = WindowInsets(0, 0, 0, 0)
                         ) {
-                            FileTreeView(
-                                modifier = Modifier
+                            renderFileTree(
+                                Modifier
                                     .fillMaxSize()
                                     .clip(drawerShape),
-                                rootNode = fileTree,
-                                activeFileUri = activeTabUri,
-                                currentProjectName = activeWorkspace?.name ?: currentProject?.name,
-                                activeWorkspace = activeWorkspace,
-                                workspaces = allWorkspaces,
-                                onSelectWorkspace = { id -> viewModel.switchWorkspace(id) },
-                                onCreateWorkspace = { name -> viewModel.createWorkspace(name) },
-                                onDeleteWorkspace = { id ->
-                                    terminalViewModel.onWorkspaceDeleted(id)
-                                    agentViewModel.onWorkspaceDeleted(id)
-                                    viewModel.deleteWorkspace(id)
-                                },
-                                isSandboxInstalled = isSandboxInstalled,
-                                isUpdateAvailable = updateState is UpdateUIState.Available,
-                                onShowSandboxWarning = {
-                                    showSandboxWarningDialog = true
-                                },
-                                onConfigureSandbox = {
-                                    scope.launch { drawerState.close() }
-                                    terminalViewModel.openSetupDialog()
-                                },
-                                onOpenSandboxWorkspace = {
-                                    if (!isSandboxInstalled) {
-                                        showSandboxWarningDialog = true
-                                    } else {
-                                        viewModel.openSandboxWorkspace()
-                                    }
-                                },
-                                onCheckForUpdates = {
-                                    updateViewModel.checkForUpdates(applicationContext, isManual = true)
-                                },
-                                onOpenStreak = {
-                                    showDailyStreakDialog = true
-                                },
-                                onOpenSettings = {
-                                    scope.launch { drawerState.close() }
-                                    agentViewModel.toggleSettings()
-                                },
-                                onFileClick = { fileNode ->
-                                    viewModel.openFile(fileNode)
-                                    scope.launch { drawerState.close() }
-                                },
-                                onCreateFile = { parentUri, name ->
-                                    if (!isSandboxInstalled) {
-                                        showSandboxWarningDialog = true
-                                    } else {
-                                        viewModel.createFile(parentUri, name)
-                                    }
-                                },
-                                onCreateDirectory = { parentUri, name ->
-                                    if (!isSandboxInstalled) {
-                                        showSandboxWarningDialog = true
-                                    } else {
-                                        viewModel.createDirectory(parentUri, name)
-                                    }
-                                },
-                                onDeleteNode = { node ->
-                                    viewModel.deleteNode(node)
-                                },
-                                onRenameNode = { node, newName ->
-                                    viewModel.renameNode(node, newName)
-                                },
-                                onRefresh = {
-                                    viewModel.refreshTree()
-                                }
+                                false
                             )
                         }
                     }
                 ) {
-                    Scaffold(
-                        topBar = {
-                            if (openTabs.isNotEmpty()) {
-                                val activeTab = openTabs.find { it.uri == activeTabUri }
-                                val logoRes = when (activeTab?.extension?.lowercase()) {
-                                    "py" -> R.drawable.ic_logo_python
-                                    "kt", "kts", "java" -> R.drawable.ic_logo_kotlin
-                                    "js", "ts", "html", "css" -> R.drawable.ic_logo_nodejs
-                                    "cpp", "c", "h", "hpp" -> R.drawable.ic_logo_cpp
-                                    "sh", "bash" -> R.drawable.ic_logo_alpine
-                                    else -> null
-                                }
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (useDockedSidePanels && isSideTreeOpen) {
+                            renderFileTree(
+                                Modifier
+                                    .width(268.dp)
+                                    .fillMaxHeight(),
+                                true
+                            )
+                        }
 
-                                TopAppBar(
-                                    title = {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            WorkspaceDropdownSelector(
-                                                activeWorkspace = activeWorkspace,
-                                                workspaces = allWorkspaces,
-                                                onSelectWorkspace = { id -> viewModel.switchWorkspace(id) },
-                                                onCreateWorkspace = { name -> viewModel.createWorkspace(name) },
-                                                onDeleteWorkspace = { id ->
-                                                    terminalViewModel.onWorkspaceDeleted(id)
-                                                    agentViewModel.onWorkspaceDeleted(id)
-                                                    viewModel.deleteWorkspace(id)
-                                                }
-                                            )
-                                            activeTab?.let { tab ->
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    modifier = Modifier
-                                                        .height(34.dp)
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .background(KlixSurfaceCardItem)
-                                                        .border(1.dp, KlixBorderHairline, RoundedCornerShape(10.dp))
-                                                        .padding(horizontal = 10.dp)
-                                                ) {
-                                                    if (logoRes != null) {
-                                                        Image(
-                                                            painter = painterResource(id = logoRes),
-                                                            contentDescription = tab.name,
-                                                            modifier = Modifier.size(14.dp)
+                        Scaffold(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            topBar = {
+                                if (openTabs.isNotEmpty()) {
+                                    val activeTab = openTabs.find { it.uri == activeTabUri }
+                                    val logoRes = when (activeTab?.extension?.lowercase()) {
+                                        "py" -> R.drawable.ic_logo_python
+                                        "kt", "kts", "java" -> R.drawable.ic_logo_kotlin
+                                        "js", "ts", "html", "css" -> R.drawable.ic_logo_nodejs
+                                        "cpp", "c", "h", "hpp" -> R.drawable.ic_logo_cpp
+                                        "sh", "bash" -> R.drawable.ic_logo_alpine
+                                        else -> null
+                                    }
+
+                                    TopAppBar(
+                                        expandedHeight = if (isCompactHeight) 52.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
+                                        title = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                WorkspaceDropdownSelector(
+                                                    activeWorkspace = activeWorkspace,
+                                                    workspaces = allWorkspaces,
+                                                    onSelectWorkspace = { id -> viewModel.switchWorkspace(id) },
+                                                    onCreateWorkspace = { name -> viewModel.createWorkspace(name) },
+                                                    onDeleteWorkspace = { id ->
+                                                        terminalViewModel.onWorkspaceDeleted(id)
+                                                        agentViewModel.onWorkspaceDeleted(id)
+                                                        viewModel.deleteWorkspace(id)
+                                                    }
+                                                )
+                                                activeTab?.let { tab ->
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        modifier = Modifier
+                                                            .weight(1f, fill = false)
+                                                            .height(34.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(KlixSurfaceCardItem)
+                                                            .border(1.dp, KlixBorderHairline, RoundedCornerShape(10.dp))
+                                                            .padding(horizontal = 10.dp)
+                                                    ) {
+                                                        if (logoRes != null) {
+                                                            Image(
+                                                                painter = painterResource(id = logoRes),
+                                                                contentDescription = tab.name,
+                                                                modifier = Modifier.size(14.dp)
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = tab.name,
+                                                            style = KlixTypography.codePill,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            color = KlixInkPrimary
                                                         )
                                                     }
-                                                    Text(
-                                                        text = tab.name,
-                                                        style = KlixTypography.codePill,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        color = KlixInkPrimary
-                                                    )
                                                 }
                                             }
-                                        }
-                                    },
-                                    navigationIcon = {
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(start = 12.dp, end = 6.dp)
-                                                .size(34.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(KlixSurfaceCardItem)
-                                                .border(1.dp, KlixBorderHairline, RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    scope.launch {
-                                                        if (drawerState.isClosed) {
-                                                            feedback.sheetOpen()
-                                                            drawerState.open()
-                                                        } else {
-                                                            feedback.sheetClose()
-                                                            drawerState.close()
-                                                        }
-                                                    }
-                                                }
-                                                .pressEffect(0.92f),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_icon_menu),
-                                                contentDescription = "Menu",
-                                                tint = KlixInkPrimary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    },
-                                    actions = {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.padding(end = 12.dp)
-                                        ) {
-                                            // Streak Pill Button
-                                            StreakPillButton(
-                                                streakCount = streakState.streakCount,
-                                                isClaimedToday = streakState.isClaimedToday,
-                                                onClick = { showDailyStreakDialog = true }
-                                            )
-
-                                            // Primary Run Button (runs active file in terminal)
+                                        },
+                                        navigationIcon = {
                                             Box(
                                                 modifier = Modifier
-                                                    .height(34.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(LimeBrandColor)
-                                                    .clickable {
-                                                        activeTab?.let { tab ->
-                                                            feedback.agentSend()
-                                                            saveIfNeededAndRun(tab)
-                                                        }
-                                                    }
-                                                    .pressEffect(0.92f)
-                                                    .padding(horizontal = 12.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(id = R.drawable.ic_icon_play),
-                                                        contentDescription = "Run",
-                                                        modifier = Modifier.size(13.dp),
-                                                        tint = Color(0xFF0C0D14)
-                                                    )
-                                                    Text(
-                                                        text = "Run",
-                                                        style = KlixTypography.codePill,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = Color(0xFF0C0D14)
-                                                    )
-                                                }
-                                            }
-
-                                            // Primary Save Button
-                                            val isModified = activeTab?.isModified == true
-                                            Box(
-                                                modifier = Modifier
+                                                    .padding(start = 12.dp, end = 6.dp)
                                                     .size(34.dp)
                                                     .clip(RoundedCornerShape(10.dp))
-                                                    .background(if (isModified) LimeBrandColor else KlixSurfaceCardItem)
-                                                    .border(
-                                                        width = 1.dp,
-                                                        color = if (isModified) Color.Transparent else KlixBorderHairline,
-                                                        shape = RoundedCornerShape(10.dp)
-                                                    )
-                                                    .clickable(enabled = isModified) {
-                                                        feedback.success()
-                                                        viewModel.saveActiveTab()
+                                                    .background(KlixSurfaceCardItem)
+                                                    .border(1.dp, KlixBorderHairline, RoundedCornerShape(10.dp))
+                                                    .clickable {
+                                                        if (useDockedSidePanels) {
+                                                            feedback.softTap()
+                                                            isSideTreeOpen = !isSideTreeOpen
+                                                        } else {
+                                                            scope.launch {
+                                                                if (drawerState.isClosed) {
+                                                                    feedback.sheetOpen()
+                                                                    drawerState.open()
+                                                                } else {
+                                                                    feedback.sheetClose()
+                                                                    drawerState.close()
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                     .pressEffect(0.92f),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
-                                                    painter = painterResource(id = R.drawable.ic_icon_save),
-                                                    contentDescription = "Save",
-                                                    tint = if (isModified) Color(0xFF0C0D14) else TextMuted,
-                                                    modifier = Modifier.size(17.dp)
+                                                    painter = painterResource(id = R.drawable.ic_icon_menu),
+                                                    contentDescription = "Menu",
+                                                    tint = KlixInkPrimary,
+                                                    modifier = Modifier.size(18.dp)
                                                 )
                                             }
+                                        },
+                                        actions = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.padding(end = 12.dp)
+                                            ) {
+                                                // Streak Pill Button
+                                                StreakPillButton(
+                                                    streakCount = streakState.streakCount,
+                                                    isClaimedToday = streakState.isClaimedToday,
+                                                    onClick = { showDailyStreakDialog = true }
+                                                )
 
-                                            // State-Aware Overflow Menu
-                                            Box {
+                                                // Quick AI & Terminal buttons on landscape / tablet widths
+                                                if (windowSpec.useTwoPane) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(if (isAgentPanelOpen) LimeBrandColor.copy(alpha = 0.22f) else KlixSurfaceCardItem)
+                                                            .border(1.dp, if (isAgentPanelOpen) LimeBrandColor else KlixBorderHairline, RoundedCornerShape(10.dp))
+                                                            .clickable {
+                                                                val next = !isAgentPanelOpen
+                                                                if (next) feedback.sheetOpen() else feedback.sheetClose()
+                                                                if (useDockedSidePanels && next) isTerminalOpen = false
+                                                                isAgentPanelOpen = next
+                                                            }
+                                                            .pressEffect(0.92f),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(id = R.drawable.ic_icon_agent),
+                                                            contentDescription = "AI Assistant",
+                                                            tint = if (isAgentPanelOpen) LimeBrandColor else KlixInkPrimary,
+                                                            modifier = Modifier.size(17.dp)
+                                                        )
+                                                    }
+
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(if (isTerminalOpen) CyanBrandColor.copy(alpha = 0.20f) else KlixSurfaceCardItem)
+                                                            .border(1.dp, if (isTerminalOpen) CyanBrandColor else KlixBorderHairline, RoundedCornerShape(10.dp))
+                                                            .clickable {
+                                                                val next = !isTerminalOpen
+                                                                if (next) feedback.sheetOpen() else feedback.sheetClose()
+                                                                if (useDockedSidePanels && next) isAgentPanelOpen = false
+                                                                isTerminalOpen = next
+                                                            }
+                                                            .pressEffect(0.92f),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(id = R.drawable.ic_icon_terminal_prompt),
+                                                            contentDescription = "Terminal",
+                                                            tint = if (isTerminalOpen) CyanBrandColor else KlixInkPrimary,
+                                                            modifier = Modifier.size(17.dp)
+                                                        )
+                                                    }
+                                                }
+
+                                                // Primary Run Button (runs active file in terminal)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .height(34.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(LimeBrandColor)
+                                                        .clickable {
+                                                            activeTab?.let { tab ->
+                                                                feedback.agentSend()
+                                                                saveIfNeededAndRun(tab)
+                                                            }
+                                                        }
+                                                        .pressEffect(0.92f)
+                                                        .padding(horizontal = 12.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(id = R.drawable.ic_icon_play),
+                                                            contentDescription = "Run",
+                                                            modifier = Modifier.size(13.dp),
+                                                            tint = Color(0xFF0C0D14)
+                                                        )
+                                                        Text(
+                                                            text = "Run",
+                                                            style = KlixTypography.codePill,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color(0xFF0C0D14)
+                                                        )
+                                                    }
+                                                }
+
+                                                // Primary Save Button
+                                                val isModified = activeTab?.isModified == true
                                                 Box(
                                                     modifier = Modifier
                                                         .size(34.dp)
                                                         .clip(RoundedCornerShape(10.dp))
-                                                        .background(KlixSurfaceCardItem)
-                                                        .border(1.dp, KlixBorderHairline, RoundedCornerShape(10.dp))
-                                                        .clickable {
-                                                            feedback.softTap()
-                                                            isOverflowMenuExpanded = true
+                                                        .background(if (isModified) LimeBrandColor else KlixSurfaceCardItem)
+                                                        .border(
+                                                            width = 1.dp,
+                                                            color = if (isModified) Color.Transparent else KlixBorderHairline,
+                                                            shape = RoundedCornerShape(10.dp)
+                                                        )
+                                                        .clickable(enabled = isModified) {
+                                                            feedback.success()
+                                                            viewModel.saveActiveTab()
                                                         }
                                                         .pressEffect(0.92f),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Icon(
-                                                        painter = painterResource(id = R.drawable.ic_icon_more_vert),
-                                                        contentDescription = "More options",
-                                                        tint = KlixInkPrimary,
+                                                        painter = painterResource(id = R.drawable.ic_icon_save),
+                                                        contentDescription = "Save",
+                                                        tint = if (isModified) Color(0xFF0C0D14) else TextMuted,
                                                         modifier = Modifier.size(17.dp)
                                                     )
                                                 }
 
-                                                DropdownMenu(
-                                                    expanded = isOverflowMenuExpanded,
-                                                    onDismissRequest = { isOverflowMenuExpanded = false },
-                                                    modifier = Modifier.background(GlassSurfaceColor)
-                                                ) {
-                                                    // AI Assistant
-                                                    DropdownMenuItem(
-                                                        text = { Text("AI Assistant") },
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                painter = painterResource(id = R.drawable.ic_icon_agent),
-                                                                contentDescription = null,
-                                                                tint = if (isAgentPanelOpen) LimeBrandColor else TextSecondary,
-                                                                modifier = Modifier.size(20.dp)
-                                                            )
-                                                        },
-                                                        onClick = {
-                                                            isOverflowMenuExpanded = false
-                                                            if (!isAgentPanelOpen) feedback.sheetOpen() else feedback.sheetClose()
-                                                            isAgentPanelOpen = !isAgentPanelOpen
-                                                        }
-                                                    )
-
-                                                    // Terminal
-                                                    DropdownMenuItem(
-                                                        text = { Text("Terminal") },
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                painter = painterResource(id = R.drawable.ic_icon_terminal_prompt),
-                                                                contentDescription = null,
-                                                                tint = if (isTerminalOpen) CyanBrandColor else TextSecondary,
-                                                                modifier = Modifier.size(20.dp)
-                                                            )
-                                                        },
-                                                        onClick = {
-                                                            isOverflowMenuExpanded = false
-                                                            if (!isTerminalOpen) feedback.sheetOpen() else feedback.sheetClose()
-                                                            isTerminalOpen = !isTerminalOpen
-                                                        }
-                                                    )
-
-                                                    // Find & Replace
-                                                    DropdownMenuItem(
-                                                        text = { Text("Find & Replace") },
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Search,
-                                                                contentDescription = null,
-                                                                tint = if (isSearchOpen) CyanBrandColor else TextSecondary,
-                                                                modifier = Modifier.size(20.dp)
-                                                            )
-                                                        },
-                                                        onClick = {
-                                                            isOverflowMenuExpanded = false
-                                                            feedback.toggle(!isSearchOpen)
-                                                            viewModel.toggleSearch()
-                                                        }
-                                                    )
-
-                                                    // Word Wrap
-                                                    DropdownMenuItem(
-                                                        text = { Text("Word Wrap") },
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                imageVector = Icons.AutoMirrored.Filled.WrapText,
-                                                                contentDescription = null,
-                                                                tint = if (isWordWrap) CyanBrandColor else TextSecondary,
-                                                                modifier = Modifier.size(20.dp)
-                                                            )
-                                                        },
-                                                        onClick = {
-                                                            isOverflowMenuExpanded = false
-                                                            feedback.toggle(!isWordWrap)
-                                                            viewModel.toggleWordWrap()
-                                                        }
-                                                    )
-
-                                                    // Settings
-                                                    DropdownMenuItem(
-                                                        text = { Text("Settings") },
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                painter = painterResource(id = R.drawable.ic_icon_settings),
-                                                                contentDescription = null,
-                                                                tint = if (isAgentSettingsOpen) LimeBrandColor else TextSecondary,
-                                                                modifier = Modifier.size(20.dp)
-                                                            )
-                                                        },
-                                                    onClick = {
-                                                        isOverflowMenuExpanded = false
-                                                        feedback.sheetOpen()
-                                                        agentViewModel.toggleSettings()
+                                                // State-Aware Overflow Menu
+                                                Box {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(KlixSurfaceCardItem)
+                                                            .border(1.dp, KlixBorderHairline, RoundedCornerShape(10.dp))
+                                                            .clickable {
+                                                                feedback.softTap()
+                                                                isOverflowMenuExpanded = true
+                                                            }
+                                                            .pressEffect(0.92f),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(id = R.drawable.ic_icon_more_vert),
+                                                            contentDescription = "More options",
+                                                            tint = KlixInkPrimary,
+                                                            modifier = Modifier.size(17.dp)
+                                                        )
                                                     }
-                                                )
+
+                                                    DropdownMenu(
+                                                        expanded = isOverflowMenuExpanded,
+                                                        onDismissRequest = { isOverflowMenuExpanded = false },
+                                                        modifier = Modifier.background(GlassSurfaceColor)
+                                                    ) {
+                                                        // AI Assistant
+                                                        DropdownMenuItem(
+                                                            text = { Text("AI Assistant") },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    painter = painterResource(id = R.drawable.ic_icon_agent),
+                                                                    contentDescription = null,
+                                                                    tint = if (isAgentPanelOpen) LimeBrandColor else TextSecondary,
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                isOverflowMenuExpanded = false
+                                                                val next = !isAgentPanelOpen
+                                                                if (next) feedback.sheetOpen() else feedback.sheetClose()
+                                                                if (useDockedSidePanels && next) isTerminalOpen = false
+                                                                isAgentPanelOpen = next
+                                                            }
+                                                        )
+
+                                                        // Terminal
+                                                        DropdownMenuItem(
+                                                            text = { Text("Terminal") },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    painter = painterResource(id = R.drawable.ic_icon_terminal_prompt),
+                                                                    contentDescription = null,
+                                                                    tint = if (isTerminalOpen) CyanBrandColor else TextSecondary,
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                isOverflowMenuExpanded = false
+                                                                val next = !isTerminalOpen
+                                                                if (next) feedback.sheetOpen() else feedback.sheetClose()
+                                                                if (useDockedSidePanels && next) isAgentPanelOpen = false
+                                                                isTerminalOpen = next
+                                                            }
+                                                        )
+
+                                                        // Find & Replace
+                                                        DropdownMenuItem(
+                                                            text = { Text("Find & Replace") },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.Search,
+                                                                    contentDescription = null,
+                                                                    tint = if (isSearchOpen) CyanBrandColor else TextSecondary,
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                isOverflowMenuExpanded = false
+                                                                feedback.toggle(!isSearchOpen)
+                                                                viewModel.toggleSearch()
+                                                            }
+                                                        )
+
+                                                        // Word Wrap
+                                                        DropdownMenuItem(
+                                                            text = { Text("Word Wrap") },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    imageVector = Icons.AutoMirrored.Filled.WrapText,
+                                                                    contentDescription = null,
+                                                                    tint = if (isWordWrap) CyanBrandColor else TextSecondary,
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                isOverflowMenuExpanded = false
+                                                                feedback.toggle(!isWordWrap)
+                                                                viewModel.toggleWordWrap()
+                                                            }
+                                                        )
+
+                                                        // Settings
+                                                        DropdownMenuItem(
+                                                            text = { Text("Settings") },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    painter = painterResource(id = R.drawable.ic_icon_settings),
+                                                                    contentDescription = null,
+                                                                    tint = if (isAgentSettingsOpen) LimeBrandColor else TextSecondary,
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                isOverflowMenuExpanded = false
+                                                                feedback.sheetOpen()
+                                                                agentViewModel.toggleSettings()
+                                                            }
+                                                        )
+                                                    }
+                                                }
                                             }
-                                        }
-                                    }
-                                },
-                                colors = TopAppBarDefaults.topAppBarColors(
-                                    containerColor = KlixSurfaceSheet
-                                ),
-                                modifier = Modifier.border(0.5.dp, KlixBorderHairline)
-                            )
-                            }
-                        },
-                        bottomBar = {
-                            if (openTabs.isNotEmpty()) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                if (openTabs.isNotEmpty() && activeTabUri != null) {
-                                    EditorAccessoryBar(
-                                        controller = editorController,
-                                        modifier = Modifier.fillMaxWidth()
+                                        },
+                                        colors = TopAppBarDefaults.topAppBarColors(
+                                            containerColor = KlixSurfaceSheet
+                                        ),
+                                        modifier = Modifier.border(0.5.dp, KlixBorderHairline)
                                     )
                                 }
+                            },
+                            bottomBar = {
+                                if (openTabs.isNotEmpty()) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        if (openTabs.isNotEmpty() && activeTabUri != null) {
+                                            EditorAccessoryBar(
+                                                controller = editorController,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
 
-                                // Bottom Status Bar
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(32.dp)
-                                        .background(GlassSurfaceColor)
-                                        .glassBorder(
-                                            RoundedCornerShape(0.dp),
-                                            strokeWidth = 0.5.dp,
-                                            highlightAlpha = 0.18f,
-                                            midAlpha = 0.05f
-                                        )
-                                        .padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
+                                        // Bottom Status Bar
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(if (isCompactHeight) 26.dp else 32.dp)
+                                                .background(GlassSurfaceColor)
+                                                .glassBorder(
+                                                    RoundedCornerShape(0.dp),
+                                                    strokeWidth = 0.5.dp,
+                                                    highlightAlpha = 0.18f,
+                                                    midAlpha = 0.05f
+                                                )
+                                                .padding(horizontal = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1581,116 +1760,153 @@ class MainActivity : ComponentActivity() {
 
                                 val activeTab = openTabs.find { it.uri == activeTabUri }
                                 if (activeTab != null) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .background(KlixSurfaceCardItem)
-                                            .border(1.dp, KlixBorderHairline, RoundedCornerShape(20.dp))
-                                    ) {
-                                        androidx.compose.runtime.key(activeTab.uri) {
-                                            SoraEditorView(
-                                                content = activeTab.content,
-                                                extension = activeTab.extension,
-                                                isWordWrap = isWordWrap,
-                                                fontSizeSp = fontSizeSp,
-                                                onContentChange = { newContent ->
-                                                    viewModel.updateActiveTabContent(newContent)
-                                                    challengeViewModel.onCodeChanged(activeTab.uri, newContent)
+                                    val activeChallenge = challengeViewModel.getChallengeForUri(activeTab.uri)
+                                    val renderChallengeCard: @Composable (Modifier) -> Unit = { cardModifier ->
+                                        if (activeChallenge != null) {
+                                            val challengeProgress = challengeProfile.progressById[activeChallenge.id]
+                                            ChallengeTrackerEditorCard(
+                                                challenge = activeChallenge,
+                                                progress = challengeProgress,
+                                                currentCode = activeTab.content,
+                                                totalPoints = challengeProfile.totalPoints,
+                                                isVerifying = isChallengeVerifying,
+                                                runtimeMissing = challengeRuntimeMissing,
+                                                onRunAndVerify = {
+                                                    if (activeTab.isModified) {
+                                                        viewModel.saveActiveTab()
+                                                    }
+                                                    val challengeFile = File(activeWorkspaceDir, activeChallenge.relativeWorkspacePath)
+                                                    val sandboxCwd = activeWorkspace?.relativePath ?: "/workspaces/default"
+                                                    challengeViewModel.verifyAndRunChallenge(
+                                                        challengeId = activeChallenge.id,
+                                                        currentCode = activeTab.content,
+                                                        challengeFile = challengeFile,
+                                                        sandboxWorkingDir = sandboxCwd,
+                                                        onComplete = { outcome ->
+                                                            val cmd = "${activeChallenge.language.runCommandPrefix} ${activeChallenge.relativeWorkspacePath}"
+                                                            terminalViewModel.logExternalExecution(
+                                                                command = cmd,
+                                                                stdout = outcome.stdout,
+                                                                stderr = outcome.stderr,
+                                                                exitCode = outcome.exitCode
+                                                            )
+                                                        }
+                                                    )
                                                 },
-                                                onCursorChange = { line, col ->
-                                                    viewModel.updateCursor(line, col)
+                                                onSetupSandbox = {
+                                                    challengeViewModel.dismissRuntimeMissingPrompt()
+                                                    terminalViewModel.openSetupDialog()
                                                 },
-                                                controller = editorController,
-                                                modifier = Modifier.fillMaxSize()
+                                                onAskBuddy = {
+                                                    agentViewModel.updateWorkspaceContext(
+                                                        workspaceUri = currentProject?.uri,
+                                                        workspaceName = currentProject?.name ?: "Workspace",
+                                                        activeFileName = activeTab.name,
+                                                        activeFileContent = activeTab.content
+                                                    )
+                                                    val lastOut = challengeProgress?.lastOutput.orEmpty()
+                                                    val lastErr = challengeProgress?.lastStderr.orEmpty()
+                                                    val prompt = buildString {
+                                                        append("Help me solve the daily coding challenge '${activeChallenge.title}' (${activeChallenge.difficulty.label}). ")
+                                                        append("Problem: ${activeChallenge.description}\n")
+                                                        if (lastOut.isNotBlank() || lastErr.isNotBlank()) {
+                                                            append("My last tracked output was:\nstdout: $lastOut\nstderr: $lastErr\n")
+                                                        }
+                                                        append("Please give me a concise hint without rewriting everything unless asked.")
+                                                    }
+                                                    if (useDockedSidePanels) isTerminalOpen = false
+                                                    isAgentPanelOpen = true
+                                                    agentViewModel.sendPrompt(prompt)
+                                                },
+                                                onResetStarter = {
+                                                    scope.launch {
+                                                        val starter = challengeViewModel.resetChallengeToStarter(activeChallenge.id, activeWorkspaceDir)
+                                                        if (starter != null) {
+                                                            viewModel.updateActiveTabContent(starter)
+                                                        }
+                                                    }
+                                                },
+                                                modifier = cardModifier
                                             )
                                         }
                                     }
 
-                                    val activeChallenge = challengeViewModel.getChallengeForUri(activeTab.uri)
-                                    if (activeChallenge != null) {
-                                        val challengeProgress = challengeProfile.progressById[activeChallenge.id]
-                                        ChallengeTrackerEditorCard(
-                                            challenge = activeChallenge,
-                                            progress = challengeProgress,
-                                            currentCode = activeTab.content,
-                                            totalPoints = challengeProfile.totalPoints,
-                                            isVerifying = isChallengeVerifying,
-                                            runtimeMissing = challengeRuntimeMissing,
-                                            onRunAndVerify = {
-                                                if (activeTab.isModified) {
-                                                    viewModel.saveActiveTab()
-                                                }
-                                                val challengeFile = File(activeWorkspaceDir, activeChallenge.relativeWorkspacePath)
-                                                val sandboxCwd = activeWorkspace?.relativePath ?: "/workspaces/default"
-                                                challengeViewModel.verifyAndRunChallenge(
-                                                    challengeId = activeChallenge.id,
-                                                    currentCode = activeTab.content,
-                                                    challengeFile = challengeFile,
-                                                    sandboxWorkingDir = sandboxCwd,
-                                                    onComplete = { outcome ->
-                                                        val cmd = "${activeChallenge.language.runCommandPrefix} ${activeChallenge.relativeWorkspacePath}"
-                                                        terminalViewModel.logExternalExecution(
-                                                            command = cmd,
-                                                            stdout = outcome.stdout,
-                                                            stderr = outcome.stderr,
-                                                            exitCode = outcome.exitCode
-                                                        )
-                                                    }
+                                    val renderEditorPane: @Composable (Modifier) -> Unit = { editorModifier ->
+                                        Box(
+                                            modifier = editorModifier
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                .clip(RoundedCornerShape(20.dp))
+                                                .background(KlixSurfaceCardItem)
+                                                .border(1.dp, KlixBorderHairline, RoundedCornerShape(20.dp))
+                                        ) {
+                                            androidx.compose.runtime.key(activeTab.uri) {
+                                                SoraEditorView(
+                                                    content = activeTab.content,
+                                                    extension = activeTab.extension,
+                                                    isWordWrap = isWordWrap,
+                                                    fontSizeSp = fontSizeSp,
+                                                    onContentChange = { newContent ->
+                                                        viewModel.updateActiveTabContent(newContent)
+                                                        challengeViewModel.onCodeChanged(activeTab.uri, newContent)
+                                                    },
+                                                    onCursorChange = { line, col ->
+                                                        viewModel.updateCursor(line, col)
+                                                    },
+                                                    controller = editorController,
+                                                    modifier = Modifier.fillMaxSize()
                                                 )
-                                            },
-                                            onSetupSandbox = {
-                                                challengeViewModel.dismissRuntimeMissingPrompt()
-                                                terminalViewModel.openSetupDialog()
-                                            },
-                                            onAskBuddy = {
-                                                agentViewModel.updateWorkspaceContext(
-                                                    workspaceUri = currentProject?.uri,
-                                                    workspaceName = currentProject?.name ?: "Workspace",
-                                                    activeFileName = activeTab.name,
-                                                    activeFileContent = activeTab.content
-                                                )
-                                                val lastOut = challengeProgress?.lastOutput.orEmpty()
-                                                val lastErr = challengeProgress?.lastStderr.orEmpty()
-                                                val prompt = buildString {
-                                                    append("Help me solve the daily coding challenge '${activeChallenge.title}' (${activeChallenge.difficulty.label}). ")
-                                                    append("Problem: ${activeChallenge.description}\n")
-                                                    if (lastOut.isNotBlank() || lastErr.isNotBlank()) {
-                                                        append("My last tracked output was:\nstdout: $lastOut\nstderr: $lastErr\n")
-                                                    }
-                                                    append("Please give me a concise hint without rewriting everything unless asked.")
-                                                }
-                                                isAgentPanelOpen = true
-                                                agentViewModel.sendPrompt(prompt)
-                                            },
-                                            onResetStarter = {
-                                                scope.launch {
-                                                    val starter = challengeViewModel.resetChallengeToStarter(activeChallenge.id, activeWorkspaceDir)
-                                                    if (starter != null) {
-                                                        viewModel.updateActiveTabContent(starter)
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
+                                            }
+                                        }
+                                    }
+
+                                    if (windowSpec.useTwoPane && activeChallenge != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxWidth()
+                                        ) {
+                                            renderEditorPane(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            )
+                                            Column(
+                                                modifier = Modifier
+                                                    .width(if (windowSpec.useSplitWorkspace) 310.dp else 248.dp)
+                                                    .fillMaxHeight()
+                                                    .verticalScroll(rememberScrollState())
+                                                    .padding(top = 6.dp, bottom = 6.dp, end = 10.dp)
+                                            ) {
+                                                renderChallengeCard(Modifier.fillMaxWidth())
+                                            }
+                                        }
                                     } else {
-                                        // Screen 7: Klix Buddy Inline Assistant Card
-                                        KlixBuddyCompanionCard(
-                                            activeFileName = activeTab.name,
-                                            onTriggerCommand = { cmd ->
-                                                agentViewModel.updateWorkspaceContext(
-                                                    workspaceUri = currentProject?.uri,
-                                                    workspaceName = currentProject?.name ?: "Workspace",
-                                                    activeFileName = activeTab.name,
-                                                    activeFileContent = activeTab.content
-                                                )
-                                                isAgentPanelOpen = true
-                                                agentViewModel.sendPrompt(cmd)
-                                            },
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        renderEditorPane(
+                                            Modifier
+                                                .weight(1f)
+                                                .fillMaxWidth()
                                         )
+
+                                        if (activeChallenge != null) {
+                                            renderChallengeCard(Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                        } else if (!isCompactHeight) {
+                                            // Screen 7: Klix Buddy Inline Assistant Card (hidden on short landscape screens to keep editor spacious)
+                                            KlixBuddyCompanionCard(
+                                                activeFileName = activeTab.name,
+                                                onTriggerCommand = { cmd ->
+                                                    agentViewModel.updateWorkspaceContext(
+                                                        workspaceUri = currentProject?.uri,
+                                                        workspaceName = currentProject?.name ?: "Workspace",
+                                                        activeFileName = activeTab.name,
+                                                        activeFileContent = activeTab.content
+                                                    )
+                                                    if (useDockedSidePanels) isTerminalOpen = false
+                                                    isAgentPanelOpen = true
+                                                    agentViewModel.sendPrompt(cmd)
+                                                },
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
                                     }
                                 }
                             } else {
@@ -1761,6 +1977,29 @@ class MainActivity : ComponentActivity() {
                                         isArenaOpen = true
                                     }
                                 )
+                            }
+                        }
+                        }
+
+                        if (useDockedSidePanels && (isAgentPanelOpen || isTerminalOpen)) {
+                            Box(
+                                modifier = Modifier
+                                    .width(400.dp)
+                                    .fillMaxHeight()
+                                    .border(0.5.dp, KlixBorderHairline)
+                            ) {
+                                if (isTerminalOpen && !isAgentPanelOpen) {
+                                    TerminalView(
+                                        viewModel = terminalViewModel,
+                                        onClose = {
+                                            feedback.sheetClose()
+                                            isTerminalOpen = false
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    renderAgentPanel(Modifier.fillMaxSize())
+                                }
                             }
                         }
                     }
@@ -1859,93 +2098,13 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // Agent Chat Panel (Full-Screen Overlay — closed only via Back or Close button)
+                // Agent Chat Panel (Full-Screen Overlay when not docked on large screens)
                 AnimatedVisibility(
-                    visible = isAgentPanelOpen,
+                    visible = isAgentPanelOpen && !useDockedSidePanels,
                     enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = tween(260, easing = FastOutSlowInEasing)),
                     exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180))
                 ) {
-                    val availableModels by agentViewModel.availableModels.collectAsState()
-                    LaunchedEffect(agentSettings.activeProvider) {
-                        agentViewModel.fetchModelsForProvider(agentSettings.activeProvider, forceRefresh = false)
-                    }
-                    AgentChatPanel(
-                        messages = agentMessages,
-                        status = agentStatus,
-                        statusMessage = agentStatusMessage,
-                        pendingApproval = agentPendingApproval,
-                        settings = agentSettings,
-                        totalTokens = agentPromptTokens + agentCompletionTokens,
-                        sessions = agentSessions,
-                        activeSessionId = agentActiveSessionId,
-                        availableFiles = agentAvailableFiles,
-                        availableSlashCommands = agentSlashCommands,
-                        availableModels = availableModels,
-                        pendingAttachments = agentPendingAttachments,
-                        isImportingAttachments = isImportingAttachments,
-                        attachmentWarning = attachmentWarning,
-                        onPickPhotosAndVideos = {
-                            mediaPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                            )
-                        },
-                        onPickFiles = {
-                            filePickerLauncher.launch(arrayOf("*/*"))
-                        },
-                        onRemoveAttachment = { id ->
-                            agentViewModel.removePendingAttachment(id)
-                        },
-                        onDismissAttachmentWarning = {
-                            agentViewModel.dismissAttachmentWarning()
-                        },
-                        onSelectModel = { modelId ->
-                            agentViewModel.updateSettings(agentSettings.copy(activeModel = modelId))
-                        },
-                        onOpenSlashCommandManager = { agentViewModel.toggleSlashCommandManager(true) },
-                        onCreateSession = { agentViewModel.createNewSession() },
-                        onSwitchSession = { id -> agentViewModel.switchSession(id) },
-                        onDeleteSession = { id -> agentViewModel.deleteSession(id) },
-                        onRenameSession = { id, title -> agentViewModel.renameSession(id, title) },
-                        onSendPrompt = { prompt -> agentViewModel.sendPrompt(prompt) },
-                        onApproveTool = {
-                            feedback.success()
-                            agentViewModel.approvePendingTool()
-                            viewModel.refreshTree()
-                        },
-                        onRejectTool = {
-                            feedback.toggle(false)
-                            agentViewModel.rejectPendingTool()
-                        },
-                        onAnswerQuestion = { answers ->
-                            feedback.softTap()
-                            agentViewModel.answerQuestion(answers)
-                        },
-                        onCancelTask = {
-                            feedback.toggle(false)
-                            agentViewModel.cancelTask()
-                        },
-                        onRetryLastMessage = {
-                            feedback.agentSend()
-                            agentViewModel.retryLastMessage()
-                        },
-                        onClearChat = {
-                            feedback.toggle(false)
-                            agentViewModel.clearChat()
-                        },
-                        onOpenSettings = {
-                            feedback.sheetOpen()
-                            agentViewModel.toggleSettings()
-                        },
-                        onReviewDiff = { diff ->
-                            feedback.softTap()
-                            agentViewModel.openReviewDiff(diff)
-                        },
-                        onClose = {
-                            feedback.sheetClose()
-                            isAgentPanelOpen = false
-                        },
-                        modifier = Modifier.blockBackgroundTouches()
-                    )
+                    renderAgentPanel(Modifier.blockBackgroundTouches())
                 }
 
                 // Agent Diff Review Dialog
@@ -2029,9 +2188,9 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // Terminal Page (Full-Screen Overlay — closed only via Back or Close button)
+                // Terminal Page (Full-Screen Overlay when not docked on large screens)
                 AnimatedVisibility(
-                    visible = isTerminalOpen,
+                    visible = isTerminalOpen && !useDockedSidePanels,
                     enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = tween(260, easing = FastOutSlowInEasing)),
                     exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180))
                 ) {
@@ -2365,8 +2524,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-                    }
+                }
                 }
             }
+        }
         }
     }

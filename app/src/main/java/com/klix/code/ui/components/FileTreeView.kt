@@ -135,7 +135,8 @@ fun FileTreeView(
     onDeleteNode: (FileNode) -> Unit,
     onRenameNode: (FileNode, String) -> Unit,
     onRefresh: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isDockedSidebar: Boolean = false
 ) {
     // Keep track of which directory URIs are expanded
     val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
@@ -161,7 +162,11 @@ fun FileTreeView(
     val feedback = rememberKlixFeedback()
     val sidePanelGradient = KlixBgRootGradient
 
-    val drawerCornerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
+    val drawerCornerShape = if (isDockedSidebar) {
+        RoundedCornerShape(0.dp)
+    } else {
+        RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
+    }
 
     Column(
         modifier = modifier

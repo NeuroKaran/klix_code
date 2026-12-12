@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.klix.code.R
 import com.klix.code.data.model.EditorTab
+import com.klix.code.ui.adaptive.rememberKlixWindowSpec
 import com.klix.code.ui.components.glass.pressEffect
 import com.klix.code.ui.feedback.rememberKlixFeedback
 import com.klix.code.ui.theme.KlixBorderHairline
@@ -60,15 +61,16 @@ fun EditorTabBar(
 ) {
     val scrollState = rememberScrollState()
     val feedback = rememberKlixFeedback()
+    val isCompactHeight = rememberKlixWindowSpec().isCompactHeight
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(if (isCompactHeight) 36.dp else 44.dp)
             .background(KlixSurfaceBentoGroup)
             .border(0.5.dp, KlixBorderHairline)
             .horizontalScroll(scrollState)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = if (isCompactHeight) 3.dp else 5.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

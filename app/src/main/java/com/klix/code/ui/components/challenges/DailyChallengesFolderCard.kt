@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -143,7 +144,7 @@ fun DailyChallengesFolderCard(
             }
 
             // 2. Three Fanned Preview Cards tucked inside the upper pocket
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 34.dp, start = 18.dp, end = 18.dp)
@@ -151,12 +152,16 @@ fun DailyChallengesFolderCard(
                     .zIndex(1f),
                 contentAlignment = Alignment.TopCenter
             ) {
+                val fanSpread = (maxWidth * 0.23f).coerceIn(50.dp, 82.dp)
+                val sideCardWidth = (maxWidth * 0.34f).coerceIn(92.dp, 120.dp)
+                val centerCardWidth = (maxWidth * 0.40f).coerceIn(112.dp, 142.dp)
+
                 // Left Mint Card
                 Box(
                     modifier = Modifier
-                        .offset(x = (-74).dp, y = 12.dp)
+                        .offset(x = -fanSpread, y = 12.dp)
                         .rotate(-10f)
-                        .size(width = 114.dp, height = 104.dp)
+                        .size(width = sideCardWidth, height = 104.dp)
                         .shadow(4.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x18000000))
                         .clip(RoundedCornerShape(16.dp))
                         .background(leftCardBg)
@@ -176,9 +181,9 @@ fun DailyChallengesFolderCard(
                 // Right White Card with Python Logo
                 Box(
                     modifier = Modifier
-                        .offset(x = 74.dp, y = 12.dp)
+                        .offset(x = fanSpread, y = 12.dp)
                         .rotate(10f)
-                        .size(width = 116.dp, height = 104.dp)
+                        .size(width = sideCardWidth, height = 104.dp)
                         .shadow(4.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x18000000))
                         .clip(RoundedCornerShape(16.dp))
                         .background(rightCardBg)
@@ -213,7 +218,7 @@ fun DailyChallengesFolderCard(
                     modifier = Modifier
                         .offset(x = (-6).dp, y = 0.dp)
                         .rotate(-2.5f)
-                        .size(width = 136.dp, height = 116.dp)
+                        .size(width = centerCardWidth, height = 116.dp)
                         .shadow(8.dp, RoundedCornerShape(18.dp), ambientColor = Color(0x22000000))
                         .clip(RoundedCornerShape(18.dp))
                         .background(centerCardBg)

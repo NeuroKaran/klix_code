@@ -12,9 +12,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -216,18 +219,23 @@ fun ArenaScreen(
 
     val scrollState = rememberScrollState()
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .blockBackgroundTouches()
             .background(KlixBgRootGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .displayCutoutPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        val useTwoPane = maxWidth >= 600.dp
+
         Column(
             modifier = Modifier
+                .widthIn(max = if (useTwoPane) 1020.dp else androidx.compose.ui.unit.Dp.Unspecified)
                 .fillMaxSize()
-                .padding(horizontal = 18.dp, vertical = 12.dp)
+                .padding(horizontal = if (useTwoPane) 24.dp else 18.dp, vertical = 12.dp)
         ) {
             // 1. Top Navigation Row
             ArenaTopBar(
@@ -270,14 +278,7 @@ fun ArenaScreen(
                 }
             }
 
-            // 2. Scrollable Body (Live Scoreboard/Rankings + Choose Challenge)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(scrollState)
-                    .padding(top = 4.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
+            val renderScoreboard: @Composable (Modifier) -> Unit = { mod ->
                 ArenaLiveScoreboardCard(
                     uiState = uiState,
                     selectedTab = selectedScoreboardTab,
@@ -297,11 +298,14 @@ fun ArenaScreen(
                             ArenaConnectionMode.SOLO -> showJoinDialog = true
                         }
                     },
-                    onClearRankingsRequest = { showClearRankingsConfirm = true }
+                    onClearRankingsRequest = { showClearRankingsConfirm = true },
+                    modifier = mod
                 )
+            }
 
+            val renderChallengeList: @Composable (Modifier) -> Unit = { mod ->
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = mod,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
@@ -327,6 +331,45 @@ fun ArenaScreen(
                             }
                         )
                     }
+                }
+            }
+
+            // 2. Scrollable Body (2-pane on wide/landscape screens, single column on portrait phones)
+            if (useTwoPane) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        renderScoreboard(Modifier.fillMaxWidth())
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        renderChallengeList(Modifier.fillMaxWidth())
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(scrollState)
+                        .padding(top = 4.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    renderScoreboard(Modifier.fillMaxWidth())
+                    renderChallengeList(Modifier.fillMaxWidth())
                 }
             }
 
@@ -624,14 +667,15 @@ private fun ArenaLiveScoreboardCard(
     onSelectTab: (ScoreboardTab) -> Unit,
     isDark: Boolean,
     onRoomBadgeClick: () -> Unit,
-    onClearRankingsRequest: () -> Unit
+    onClearRankingsRequest: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val cardBg = if (isDark) Color(0xFF161D2E) else Color.White
     val roomPillBg = if (isDark) Color(0xFF232C46) else Color(0xFFDCEAFB)
     val roomPillFg = if (isDark) Color(0xFF93C5FD) else Color(0xFF0F172A)
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(top = 28.dp)
     ) {

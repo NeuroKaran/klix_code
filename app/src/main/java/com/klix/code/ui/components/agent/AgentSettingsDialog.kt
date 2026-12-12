@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -493,8 +495,14 @@ private fun SettingsHubPanel(
     onApplyAndClose: () -> Unit,
     isDark: Boolean
 ) {
-    Column(
+    BoxWithConstraints(
         modifier = Modifier.fillMaxSize()
+    ) {
+        val useTwoColumns = maxWidth >= 520.dp
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(
             modifier = Modifier
@@ -503,176 +511,219 @@ private fun SettingsHubPanel(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Tile 1: Profile
             val hasProfileName = profileName.isNotBlank()
             val effectiveLabel = profileName.ifBlank { authUser?.displayName.orEmpty() }
-            SettingsBentoTile(
-                title = "Profile",
-                subtitle = when {
-                    authUser != null && effectiveLabel.isNotBlank() ->
-                        "$effectiveLabel • ${authUser.primaryEmail ?: "$arenaPoints Arena pts"}"
-                    hasProfileName -> "$profileName • $arenaPoints Arena pts"
-                    else -> "Set username & developer details"
-                },
-                badgeText = if (authUser != null) "Signed In" else "Setup",
-                badgeIsPositive = authUser != null || hasProfileName,
-                badgePositiveBg = if (isDark) Color(0xFF1E2C4A) else Color(0xFFE0E7FF),
-                badgePositiveText = if (isDark) Color(0xFF93C5FD) else Color(0xFF1E40AF),
-                iconContainerColor = if (isDark) Color(0xFF1E2C4A) else Color(0xFFE0E7FF),
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Person,
-                        contentDescription = null,
-                        tint = if (isDark) Color(0xFF93C5FD) else Color(0xFF1E40AF),
-                        modifier = Modifier.size(20.dp)
-                    )
-                },
-                onClick = onOpenProfile
-            )
-
-            // Tile 2: AI & Models
             val aiStatusLabel = AgentSettingsUiHelper.getProviderStatusLabel(
                 hasKey = activeProviderHasKey,
                 isSelected = true
             )
-            SettingsBentoTile(
-                title = "AI & Models",
-                subtitle = "${selectedProvider.shortDisplayName()} • ${selectedModel.substringAfterLast('/')}",
-                badgeText = aiStatusLabel,
-                badgeIsPositive = activeProviderHasKey,
-                iconContainerColor = Color(0xFFD5FB66),
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        tint = Color(0xFF0C0D14),
-                        modifier = Modifier.size(20.dp)
-                    )
-                },
-                onClick = onOpenAiModels
-            )
-
-            // Tile 2: Local Sandbox
-            if (hasSandbox) {
-                val isSandboxReady = sandboxStatus == SandboxStatus.READY
-                SettingsBentoTile(
-                    title = "Local Sandbox",
-                    subtitle = "Python 3 built-in • Node & C++ on-demand",
-                    badgeText = if (isSandboxReady) "Active" else "Setup",
-                    badgeIsPositive = isSandboxReady,
-                    badgePositiveBg = if (isDark) Color(0xFF16302B) else Color(0xFFC6F6D5),
-                    badgePositiveText = if (isDark) Color(0xFF86EFAC) else Color(0xFF15803D),
-                    iconContainerColor = if (isDark) Color(0xFF16302B) else Color(0xFFC6F6D5),
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_icon_terminal_prompt),
-                            contentDescription = null,
-                            tint = if (isDark) Color(0xFF86EFAC) else Color(0xFF0F172A),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    onClick = onOpenLocalSandbox
-                )
+            val feedbackActive = feedbackSettings.soundEffectsEnabled || feedbackSettings.hapticsEnabled
+            val themeSubtitle = when (currentThemeMode) {
+                ThemeMode.LIGHT -> "Light Mode"
+                ThemeMode.DARK -> "Dark Mode"
+                ThemeMode.SYSTEM -> "System"
             }
 
-            // Tile 3: Appearance + Floating Popover
-            Box(modifier = Modifier.fillMaxWidth()) {
-                val themeSubtitle = when (currentThemeMode) {
-                    ThemeMode.LIGHT -> "Light Mode"
-                    ThemeMode.DARK -> "Dark Mode"
-                    ThemeMode.SYSTEM -> "System"
-                }
+            val profileTile: @Composable (Modifier) -> Unit = { mod ->
                 SettingsBentoTile(
-                    title = "Appearance",
-                    subtitle = themeSubtitle,
-                    iconContainerColor = if (isDark) Color(0xFF1E293B) else Color(0xFFDBEAFE),
+                    title = "Profile",
+                    subtitle = when {
+                        authUser != null && effectiveLabel.isNotBlank() ->
+                            "$effectiveLabel • ${authUser.primaryEmail ?: "$arenaPoints Arena pts"}"
+                        hasProfileName -> "$profileName • $arenaPoints Arena pts"
+                        else -> "Set username & developer details"
+                    },
+                    badgeText = if (authUser != null) "Signed In" else "Setup",
+                    badgeIsPositive = authUser != null || hasProfileName,
+                    badgePositiveBg = if (isDark) Color(0xFF1E2C4A) else Color(0xFFE0E7FF),
+                    badgePositiveText = if (isDark) Color(0xFF93C5FD) else Color(0xFF1E40AF),
+                    iconContainerColor = if (isDark) Color(0xFF1E2C4A) else Color(0xFFE0E7FF),
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Default.Contrast,
+                            imageVector = Icons.Default.Person,
                             contentDescription = null,
-                            tint = if (isDark) Color(0xFF93C5FD) else Color(0xFF0F172A),
+                            tint = if (isDark) Color(0xFF93C5FD) else Color(0xFF1E40AF),
                             modifier = Modifier.size(20.dp)
                         )
                     },
-                    onClick = { onAppearanceMenuExpandedChange(true) }
+                    onClick = onOpenProfile,
+                    modifier = mod
                 )
+            }
 
-                DropdownMenu(
-                    expanded = isAppearanceMenuExpanded,
-                    onDismissRequest = { onAppearanceMenuExpandedChange(false) },
-                    offset = DpOffset(x = 140.dp, y = (-12).dp),
-                    shape = RoundedCornerShape(22.dp),
-                    containerColor = KlixSurfaceCardItem,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 12.dp,
-                    modifier = Modifier
-                        .width(190.dp)
-                        .border(1.dp, KlixBorderHairline, RoundedCornerShape(22.dp))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+            val aiModelsTile: @Composable (Modifier) -> Unit = { mod ->
+                SettingsBentoTile(
+                    title = "AI & Models",
+                    subtitle = "${selectedProvider.shortDisplayName()} • ${selectedModel.substringAfterLast('/')}",
+                    badgeText = aiStatusLabel,
+                    badgeIsPositive = activeProviderHasKey,
+                    iconContainerColor = Color(0xFFD5FB66),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color(0xFF0C0D14),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    onClick = onOpenAiModels,
+                    modifier = mod
+                )
+            }
+
+            val sandboxTile: (@Composable (Modifier) -> Unit)? = if (hasSandbox) {
+                { mod ->
+                    val isSandboxReady = sandboxStatus == SandboxStatus.READY
+                    SettingsBentoTile(
+                        title = "Local Sandbox",
+                        subtitle = "Python 3 built-in • Node & C++ on-demand",
+                        badgeText = if (isSandboxReady) "Active" else "Setup",
+                        badgeIsPositive = isSandboxReady,
+                        badgePositiveBg = if (isDark) Color(0xFF16302B) else Color(0xFFC6F6D5),
+                        badgePositiveText = if (isDark) Color(0xFF86EFAC) else Color(0xFF15803D),
+                        iconContainerColor = if (isDark) Color(0xFF16302B) else Color(0xFFC6F6D5),
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_icon_terminal_prompt),
+                                contentDescription = null,
+                                tint = if (isDark) Color(0xFF86EFAC) else Color(0xFF0F172A),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = onOpenLocalSandbox,
+                        modifier = mod
+                    )
+                }
+            } else null
+
+            val appearanceTile: @Composable (Modifier) -> Unit = { mod ->
+                Box(modifier = mod) {
+                    SettingsBentoTile(
+                        title = "Appearance",
+                        subtitle = themeSubtitle,
+                        iconContainerColor = if (isDark) Color(0xFF1E293B) else Color(0xFFDBEAFE),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Contrast,
+                                contentDescription = null,
+                                tint = if (isDark) Color(0xFF93C5FD) else Color(0xFF0F172A),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        onClick = { onAppearanceMenuExpandedChange(true) }
+                    )
+
+                    DropdownMenu(
+                        expanded = isAppearanceMenuExpanded,
+                        onDismissRequest = { onAppearanceMenuExpandedChange(false) },
+                        offset = DpOffset(x = 140.dp, y = (-12).dp),
+                        shape = RoundedCornerShape(22.dp),
+                        containerColor = KlixSurfaceCardItem,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 12.dp,
+                        modifier = Modifier
+                            .width(190.dp)
+                            .border(1.dp, KlixBorderHairline, RoundedCornerShape(22.dp))
                     ) {
-                        AppearanceMenuRow(
-                            label = "Light",
-                            icon = Icons.Default.LightMode,
-                            isSelected = currentThemeMode == ThemeMode.LIGHT,
-                            onClick = { onSelectThemeMode(ThemeMode.LIGHT) }
-                        )
-                        AppearanceMenuRow(
-                            label = "Dark",
-                            icon = Icons.Default.DarkMode,
-                            isSelected = currentThemeMode == ThemeMode.DARK,
-                            onClick = { onSelectThemeMode(ThemeMode.DARK) }
-                        )
-                        AppearanceMenuRow(
-                            label = "System",
-                            icon = Icons.Default.DesktopWindows,
-                            isSelected = currentThemeMode == ThemeMode.SYSTEM,
-                            onClick = { onSelectThemeMode(ThemeMode.SYSTEM) }
-                        )
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            AppearanceMenuRow(
+                                label = "Light",
+                                icon = Icons.Default.LightMode,
+                                isSelected = currentThemeMode == ThemeMode.LIGHT,
+                                onClick = { onSelectThemeMode(ThemeMode.LIGHT) }
+                            )
+                            AppearanceMenuRow(
+                                label = "Dark",
+                                icon = Icons.Default.DarkMode,
+                                isSelected = currentThemeMode == ThemeMode.DARK,
+                                onClick = { onSelectThemeMode(ThemeMode.DARK) }
+                            )
+                            AppearanceMenuRow(
+                                label = "System",
+                                icon = Icons.Default.DesktopWindows,
+                                isSelected = currentThemeMode == ThemeMode.SYSTEM,
+                                onClick = { onSelectThemeMode(ThemeMode.SYSTEM) }
+                            )
+                        }
                     }
                 }
             }
 
-            // Tile 4: Sound & Haptics
-            val feedbackActive = feedbackSettings.soundEffectsEnabled || feedbackSettings.hapticsEnabled
-            SettingsBentoTile(
-                title = "Sound & Haptics",
-                subtitle = AgentSettingsUiHelper.getFeedbackSubtitle(feedbackSettings),
-                badgeText = AgentSettingsUiHelper.getFeedbackBadgeLabel(feedbackSettings),
-                badgeIsPositive = feedbackActive,
-                badgePositiveBg = if (isDark) Color(0xFF1D3228) else Color(0xFFDCFCE7),
-                badgePositiveText = if (isDark) Color(0xFF86EFAC) else Color(0xFF166534),
-                iconContainerColor = if (isDark) Color(0xFF26233B) else Color(0xFFEDE9FE),
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.GraphicEq,
-                        contentDescription = null,
-                        tint = if (isDark) Color(0xFFC4B5FD) else Color(0xFF5B21B6),
-                        modifier = Modifier.size(20.dp)
-                    )
-                },
-                onClick = onOpenSoundHaptics
-            )
-
-            // Tile 5: Onboarding Flow
-            if (onReplayOnboarding != null) {
+            val soundTile: @Composable (Modifier) -> Unit = { mod ->
                 SettingsBentoTile(
-                    title = "Onboarding Flow",
-                    subtitle = "Replay walkthrough",
-                    containerColor = KlixSurfaceBentoGroup,
-                    iconContainerColor = Color.Transparent,
+                    title = "Sound & Haptics",
+                    subtitle = AgentSettingsUiHelper.getFeedbackSubtitle(feedbackSettings),
+                    badgeText = AgentSettingsUiHelper.getFeedbackBadgeLabel(feedbackSettings),
+                    badgeIsPositive = feedbackActive,
+                    badgePositiveBg = if (isDark) Color(0xFF1D3228) else Color(0xFFDCFCE7),
+                    badgePositiveText = if (isDark) Color(0xFF86EFAC) else Color(0xFF166534),
+                    iconContainerColor = if (isDark) Color(0xFF26233B) else Color(0xFFEDE9FE),
                     leadingIcon = {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_icon_play),
+                            imageVector = Icons.Default.GraphicEq,
                             contentDescription = null,
-                            tint = KlixInkSecondary,
-                            modifier = Modifier.size(22.dp)
+                            tint = if (isDark) Color(0xFFC4B5FD) else Color(0xFF5B21B6),
+                            modifier = Modifier.size(20.dp)
                         )
                     },
-                    onClick = onReplayOnboarding
+                    onClick = onOpenSoundHaptics,
+                    modifier = mod
                 )
+            }
+
+            val onboardingTile: (@Composable (Modifier) -> Unit)? = onReplayOnboarding?.let { replay ->
+                { mod ->
+                    SettingsBentoTile(
+                        title = "Onboarding Flow",
+                        subtitle = "Replay walkthrough",
+                        containerColor = KlixSurfaceBentoGroup,
+                        iconContainerColor = Color.Transparent,
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_icon_play),
+                                contentDescription = null,
+                                tint = KlixInkSecondary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        },
+                        onClick = replay,
+                        modifier = mod
+                    )
+                }
+            }
+
+            if (useTwoColumns) {
+                val tiles = buildList<@Composable (Modifier) -> Unit> {
+                    add(profileTile)
+                    add(aiModelsTile)
+                    sandboxTile?.let { add(it) }
+                    add(appearanceTile)
+                    add(soundTile)
+                    onboardingTile?.let { add(it) }
+                }
+                tiles.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        pair[0](Modifier.weight(1f))
+                        if (pair.size > 1) {
+                            pair[1](Modifier.weight(1f))
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            } else {
+                profileTile(Modifier.fillMaxWidth())
+                aiModelsTile(Modifier.fillMaxWidth())
+                sandboxTile?.invoke(Modifier.fillMaxWidth())
+                appearanceTile(Modifier.fillMaxWidth())
+                soundTile(Modifier.fillMaxWidth())
+                onboardingTile?.invoke(Modifier.fillMaxWidth())
             }
         }
 
@@ -682,8 +733,11 @@ private fun SettingsHubPanel(
             text = "Apply & Close",
             onClick = onApplyAndClose,
             feedbackEvent = null,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .widthIn(max = 380.dp)
+                .fillMaxWidth()
         )
+    }
     }
 }
 

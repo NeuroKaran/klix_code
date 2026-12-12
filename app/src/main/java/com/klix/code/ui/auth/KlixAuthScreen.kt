@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,9 +36,11 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -167,301 +170,399 @@ fun KlixAuthScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(denseAuthGradient)
     ) {
-        // Billowing white cumulus clouds emerging from left and right phone side bezels
+        val useSideBySide = maxWidth >= 600.dp
+        val isCompactHeight = maxHeight < 480.dp
+        val stageHeight = (maxHeight * 0.42f).coerceIn(210.dp, 330.dp)
+
+        // Billowing white cumulus clouds emerging from left and right side bezels
         DreamyCloudBackdrop(isDark = isDark, breathOffsetDp = cloudBreath)
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Full-bleed Upper Sky Stage: Animated Logo Chain (Enter Left -> Orbit Circle -> Exit Right)
-            BoxWithConstraints(
+        if (useSideBySide) {
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = true)
-                    .height(330.dp)
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .imePadding()
+                    .padding(horizontal = 24.dp, vertical = if (isCompactHeight) 8.dp else 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(24.dp)
             ) {
-                val density = LocalDensity.current
-                val stageWidthPx = with(density) { maxWidth.toPx() }
-                val stageHeightPx = with(density) { maxHeight.toPx() }
-
-                val badgeSize = 56.dp
-                val badgePx = with(density) { badgeSize.toPx() }
-                val stickerBg = if (isDark) Color(0xFF1F273B) else Color.White
-                val adaptiveInk = if (isDark) Color.White else OnboardingColors.ObsidianInk
-
-                val logos = remember(isDark) {
-                    listOf(
-                        ChainLogoItem("Claude", R.drawable.ic_logo_claude, Color.Unspecified),
-                        ChainLogoItem("Codex", R.drawable.ic_logo_openai, Color.Unspecified),
-                        ChainLogoItem("GitHub", R.drawable.ic_logo_github, adaptiveInk),
-                        ChainLogoItem("Gemini", R.drawable.ic_logo_gemini, Color.Unspecified),
-                        ChainLogoItem("OpenRouter", R.drawable.ic_logo_openrouter, Color.Unspecified),
-                        ChainLogoItem("Cursor", R.drawable.ic_logo_cursor, adaptiveInk),
-                        ChainLogoItem("Git", R.drawable.ic_logo_git, Color.Unspecified),
-                        ChainLogoItem("Python", R.drawable.ic_logo_python, Color.Unspecified),
-                        ChainLogoItem("Kotlin", R.drawable.ic_logo_kotlin, Color.Unspecified),
-                        ChainLogoItem("Docker", R.drawable.ic_logo_docker, Color.Unspecified)
-                    )
-                }
-
-                // Centered "klix code" wordmark inside the loop formed by the chain
-                val centerX = stageWidthPx * 0.5f
-                val centerY = stageHeightPx * 0.47f
-                val chainTrack = remember(stageWidthPx, stageHeightPx, badgePx) {
-                    buildArcLengthChainTrack(
-                        centerX = centerX,
-                        centerY = centerY,
-                        stageWidthPx = stageWidthPx,
-                        stageHeightPx = stageHeightPx,
-                        badgePx = badgePx
-                    )
-                }
+                AuthSkyStage(
+                    isDark = isDark,
+                    chainPhase = chainPhase,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
 
                 Box(
                     modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = 0,
-                                y = (centerY - stageHeightPx * 0.5f).roundToInt()
-                            )
-                        }
-                        .align(Alignment.Center),
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "klix code",
-                            fontFamily = OnboardingFonts.BricolageGrotesque,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 27.sp,
-                            letterSpacing = (-0.8).sp,
-                            color = if (isDark) Color.White else OnboardingColors.ObsidianInk
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(OnboardingColors.LimeAccent)
-                                .padding(horizontal = 10.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "YOUR POCKET IDE",
-                                fontFamily = OnboardingFonts.JetBrainsMono,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.5.sp,
-                                letterSpacing = 0.8.sp,
-                                color = OnboardingColors.ObsidianInk
-                            )
-                        }
-                    }
-                }
-
-                // Constant physical arc spacing guarantees zero collision during entry, orbit, and exit
-                val arcSpacing = chainTrack.circumference / logos.size.toFloat()
-                val totalChainArc = (logos.size - 1) * arcSpacing
-                val headDist = chainPhase * (chainTrack.totalLength + totalChainArc)
-
-                logos.forEachIndexed { index, item ->
-                    val dist = headDist - index * arcSpacing
-                    if (dist in 0f..chainTrack.totalLength) {
-                        val pose = chainTrack.evaluateAtDistance(dist)
-                        val fadeRange = badgePx * 0.8f
-                        val edgeAlpha = when {
-                            dist < fadeRange -> (dist / fadeRange).coerceIn(0f, 1f)
-                            dist > chainTrack.totalLength - fadeRange ->
-                                ((chainTrack.totalLength - dist) / fadeRange).coerceIn(0f, 1f)
-                            else -> 1f
-                        }
-
-                        AuthStickerBadge(
-                            size = badgeSize,
-                            rotation = pose.rotationDegrees,
-                            backgroundColor = stickerBg,
-                            modifier = Modifier
-                                .offset {
-                                    IntOffset(
-                                        x = (pose.position.x - badgePx / 2f).roundToInt(),
-                                        y = (pose.position.y - badgePx / 2f).roundToInt()
-                                    )
-                                }
-                                .graphicsLayer { alpha = edgeAlpha }
-                        ) {
-                            Icon(
-                                painter = painterResource(id = item.iconRes),
-                                contentDescription = item.label,
-                                tint = item.tint,
-                                modifier = Modifier.size(38.dp)
-                            )
-                        }
-                    }
+                    AuthBentoCardSection(
+                        isDark = isDark,
+                        uiState = uiState,
+                        isCompactHeight = isCompactHeight,
+                        onContinueWithGoogle = {
+                            feedback.softTap()
+                            onContinueWithGoogle()
+                        },
+                        onContinueWithGithub = {
+                            feedback.softTap()
+                            onContinueWithGithub()
+                        },
+                        onSubmitMissingFields = { first, last, username, legal ->
+                            feedback.softTap()
+                            onSubmitMissingFields(first, last, username, legal)
+                        },
+                        onBackToWelcome = {
+                            feedback.sheetClose()
+                            onBackToWelcome()
+                        },
+                        onDismissError = onDismissError,
+                        modifier = Modifier
+                            .widthIn(max = 440.dp)
+                            .fillMaxWidth()
+                    )
                 }
             }
-
-            // Mascot Peeking Over the Auth Card
-            Box(
+        } else {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.TopCenter
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Elevated Soft-Tonal Bento Card
-                Column(
+                AuthSkyStage(
+                    isDark = isDark,
+                    chainPhase = chainPhase,
                     modifier = Modifier
-                        .padding(top = 58.dp)
                         .fillMaxWidth()
-                        .shadow(
-                            elevation = 18.dp,
-                            shape = RoundedCornerShape(30.dp),
-                            ambientColor = Color(0x220F172A),
-                            spotColor = Color(0x1E0F172A)
-                        )
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(KlixSurfaceSheet)
-                        .border(1.dp, KlixBorderHairline, RoundedCornerShape(30.dp))
-                        .padding(start = 22.dp, end = 22.dp, top = 34.dp, bottom = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .height(stageHeight)
+                )
+
+                AuthBentoCardSection(
+                    isDark = isDark,
+                    uiState = uiState,
+                    isCompactHeight = isCompactHeight,
+                    onContinueWithGoogle = {
+                        feedback.softTap()
+                        onContinueWithGoogle()
+                    },
+                    onContinueWithGithub = {
+                        feedback.softTap()
+                        onContinueWithGithub()
+                    },
+                    onSubmitMissingFields = { first, last, username, legal ->
+                        feedback.softTap()
+                        onSubmitMissingFields(first, last, username, legal)
+                    },
+                    onBackToWelcome = {
+                        feedback.sheetClose()
+                        onBackToWelcome()
+                    },
+                    onDismissError = onDismissError,
+                    modifier = Modifier
+                        .widthIn(max = 460.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthSkyStage(
+    isDark: Boolean,
+    chainPhase: Float,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(modifier = modifier) {
+        val density = LocalDensity.current
+        val stageWidthPx = with(density) { maxWidth.toPx() }
+        val stageHeightPx = with(density) { maxHeight.toPx() }
+
+        val badgeSize = if (min(maxWidth.value, maxHeight.value) < 260f) 44.dp else 56.dp
+        val badgePx = with(density) { badgeSize.toPx() }
+        val iconSize = if (badgeSize < 50.dp) 30.dp else 38.dp
+        val stickerBg = if (isDark) Color(0xFF1F273B) else Color.White
+        val adaptiveInk = if (isDark) Color.White else OnboardingColors.ObsidianInk
+
+        val logos = remember(isDark) {
+            listOf(
+                ChainLogoItem("Claude", R.drawable.ic_logo_claude, Color.Unspecified),
+                ChainLogoItem("Codex", R.drawable.ic_logo_openai, Color.Unspecified),
+                ChainLogoItem("GitHub", R.drawable.ic_logo_github, adaptiveInk),
+                ChainLogoItem("Gemini", R.drawable.ic_logo_gemini, Color.Unspecified),
+                ChainLogoItem("OpenRouter", R.drawable.ic_logo_openrouter, Color.Unspecified),
+                ChainLogoItem("Cursor", R.drawable.ic_logo_cursor, adaptiveInk),
+                ChainLogoItem("Git", R.drawable.ic_logo_git, Color.Unspecified),
+                ChainLogoItem("Python", R.drawable.ic_logo_python, Color.Unspecified),
+                ChainLogoItem("Kotlin", R.drawable.ic_logo_kotlin, Color.Unspecified),
+                ChainLogoItem("Docker", R.drawable.ic_logo_docker, Color.Unspecified)
+            )
+        }
+
+        val centerX = stageWidthPx * 0.5f
+        val centerY = stageHeightPx * 0.47f
+        val chainTrack = remember(stageWidthPx, stageHeightPx, badgePx) {
+            buildArcLengthChainTrack(
+                centerX = centerX,
+                centerY = centerY,
+                stageWidthPx = stageWidthPx,
+                stageHeightPx = stageHeightPx,
+                badgePx = badgePx
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        x = 0,
+                        y = (centerY - stageHeightPx * 0.5f).roundToInt()
+                    )
+                }
+                .align(Alignment.Center),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "klix code",
+                    fontFamily = OnboardingFonts.BricolageGrotesque,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 27.sp,
+                    letterSpacing = (-0.8).sp,
+                    color = if (isDark) Color.White else OnboardingColors.ObsidianInk
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(OnboardingColors.LimeAccent)
+                        .padding(horizontal = 10.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "Your code. Your pocket.",
-                        style = KlixTypography.displayHero.copy(
-                            fontSize = 28.sp,
-                            lineHeight = 34.sp,
-                            letterSpacing = (-0.8).sp
-                        ),
-                        color = KlixInkPrimary,
-                        textAlign = TextAlign.Center
+                        text = "YOUR POCKET IDE",
+                        fontFamily = OnboardingFonts.JetBrainsMono,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.5.sp,
+                        letterSpacing = 0.8.sp,
+                        color = OnboardingColors.ObsidianInk
                     )
+                }
+            }
+        }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+        val arcSpacing = chainTrack.circumference / logos.size.toFloat()
+        val totalChainArc = (logos.size - 1) * arcSpacing
+        val headDist = chainPhase * (chainTrack.totalLength + totalChainArc)
 
-                    AnimatedVisibility(visible = uiState.errorMessage != null) {
-                        uiState.errorMessage?.let { msg ->
-                            AuthErrorBanner(
-                                message = msg,
-                                isDark = isDark,
-                                onDismiss = onDismissError,
-                                modifier = Modifier.padding(bottom = 14.dp)
+        logos.forEachIndexed { index, item ->
+            val dist = headDist - index * arcSpacing
+            if (dist in 0f..chainTrack.totalLength) {
+                val pose = chainTrack.evaluateAtDistance(dist)
+                val fadeRange = badgePx * 0.8f
+                val edgeAlpha = when {
+                    dist < fadeRange -> (dist / fadeRange).coerceIn(0f, 1f)
+                    dist > chainTrack.totalLength - fadeRange ->
+                        ((chainTrack.totalLength - dist) / fadeRange).coerceIn(0f, 1f)
+                    else -> 1f
+                }
+
+                AuthStickerBadge(
+                    size = badgeSize,
+                    rotation = pose.rotationDegrees,
+                    backgroundColor = stickerBg,
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = (pose.position.x - badgePx / 2f).roundToInt(),
+                                y = (pose.position.y - badgePx / 2f).roundToInt()
+                            )
+                        }
+                        .graphicsLayer { alpha = edgeAlpha }
+                ) {
+                    Icon(
+                        painter = painterResource(id = item.iconRes),
+                        contentDescription = item.label,
+                        tint = item.tint,
+                        modifier = Modifier.size(iconSize)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthBentoCardSection(
+    isDark: Boolean,
+    uiState: KlixAuthUiState,
+    isCompactHeight: Boolean,
+    onContinueWithGoogle: () -> Unit,
+    onContinueWithGithub: () -> Unit,
+    onSubmitMissingFields: (firstName: String?, lastName: String?, username: String?, legalAccepted: Boolean?) -> Unit,
+    onBackToWelcome: () -> Unit,
+    onDismissError: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val mascotTopPadding = if (isCompactHeight) 42.dp else 58.dp
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(top = mascotTopPadding)
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 18.dp,
+                    shape = RoundedCornerShape(30.dp),
+                    ambientColor = Color(0x220F172A),
+                    spotColor = Color(0x1E0F172A)
+                )
+                .clip(RoundedCornerShape(30.dp))
+                .background(KlixSurfaceSheet)
+                .border(1.dp, KlixBorderHairline, RoundedCornerShape(30.dp))
+                .padding(
+                    start = 22.dp,
+                    end = 22.dp,
+                    top = if (isCompactHeight) 26.dp else 34.dp,
+                    bottom = if (isCompactHeight) 18.dp else 24.dp
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Your code. Your pocket.",
+                style = KlixTypography.displayHero.copy(
+                    fontSize = if (isCompactHeight) 23.sp else 28.sp,
+                    lineHeight = if (isCompactHeight) 28.sp else 34.sp,
+                    letterSpacing = (-0.8).sp
+                ),
+                color = KlixInkPrimary,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 12.dp else 18.dp))
+
+            AnimatedVisibility(visible = uiState.errorMessage != null) {
+                uiState.errorMessage?.let { msg ->
+                    AuthErrorBanner(
+                        message = msg,
+                        isDark = isDark,
+                        onDismiss = onDismissError,
+                        modifier = Modifier.padding(bottom = 14.dp)
+                    )
+                }
+            }
+
+            AnimatedContent(
+                targetState = uiState.step,
+                transitionSpec = {
+                    fadeIn(tween(240, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(160, easing = FastOutLinearInEasing))
+                },
+                label = "authCardStep"
+            ) { step ->
+                when (step) {
+                    KlixAuthStep.Initializing -> {
+                        AuthInitializingContent(
+                            initFailedOffline = uiState.initFailedOffline
+                        )
+                    }
+                    is KlixAuthStep.WelcomeChoices -> {
+                        AuthWelcomeContent(
+                            capabilities = step.capabilities,
+                            loadingProvider = null,
+                            isDark = isDark,
+                            onContinueWithGoogle = onContinueWithGoogle,
+                            onContinueWithGithub = onContinueWithGithub
+                        )
+                    }
+                    is KlixAuthStep.Authenticating -> {
+                        AuthWelcomeContent(
+                            capabilities = uiState.capabilities,
+                            loadingProvider = step.provider,
+                            isDark = isDark,
+                            onContinueWithGoogle = {},
+                            onContinueWithGithub = {}
+                        )
+                    }
+                    is KlixAuthStep.MissingSignUpFields -> {
+                        AuthMissingFieldsContent(
+                            missingFields = step.missingFields,
+                            isDark = isDark,
+                            onSubmit = onSubmitMissingFields,
+                            onBack = onBackToWelcome
+                        )
+                    }
+                    is KlixAuthStep.NeedsSignInFollowUp -> {
+                        AuthFollowUpNoticeContent(
+                            title = "Verification Required",
+                            body = "Your sign-in returned status ${step.status}. Please retry with Google or GitHub.",
+                            onBack = onBackToWelcome
+                        )
+                    }
+                    is KlixAuthStep.PendingSessionTasks -> {
+                        AuthFollowUpNoticeContent(
+                            title = "Session Setup Needed",
+                            body = "Clerk requires completing: ${step.taskKeys.joinToString(", ")}. Please finish on the web portal and try again.",
+                            onBack = onBackToWelcome
+                        )
+                    }
+                    is KlixAuthStep.Authenticated -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.5.dp,
+                                color = OnboardingColors.LimeAccent
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Signing in as ${step.user.displayName}...",
+                                style = KlixTypography.bodyPrimary,
+                                color = KlixInkPrimary
                             )
                         }
                     }
-
-                    AnimatedContent(
-                        targetState = uiState.step,
-                        transitionSpec = {
-                            fadeIn(tween(240, easing = FastOutSlowInEasing)) togetherWith
-                                fadeOut(tween(160, easing = FastOutLinearInEasing))
-                        },
-                        label = "authCardStep"
-                    ) { step ->
-                        when (step) {
-                            KlixAuthStep.Initializing -> {
-                                AuthInitializingContent(
-                                    initFailedOffline = uiState.initFailedOffline
-                                )
-                            }
-                            is KlixAuthStep.WelcomeChoices -> {
-                                AuthWelcomeContent(
-                                    capabilities = step.capabilities,
-                                    loadingProvider = null,
-                                    isDark = isDark,
-                                    onContinueWithGoogle = {
-                                        feedback.softTap()
-                                        onContinueWithGoogle()
-                                    },
-                                    onContinueWithGithub = {
-                                        feedback.softTap()
-                                        onContinueWithGithub()
-                                    }
-                                )
-                            }
-                            is KlixAuthStep.Authenticating -> {
-                                AuthWelcomeContent(
-                                    capabilities = uiState.capabilities,
-                                    loadingProvider = step.provider,
-                                    isDark = isDark,
-                                    onContinueWithGoogle = {},
-                                    onContinueWithGithub = {}
-                                )
-                            }
-                            is KlixAuthStep.MissingSignUpFields -> {
-                                AuthMissingFieldsContent(
-                                    missingFields = step.missingFields,
-                                    isDark = isDark,
-                                    onSubmit = { first, last, username, legal ->
-                                        feedback.softTap()
-                                        onSubmitMissingFields(first, last, username, legal)
-                                    },
-                                    onBack = {
-                                        feedback.sheetClose()
-                                        onBackToWelcome()
-                                    }
-                                )
-                            }
-                            is KlixAuthStep.NeedsSignInFollowUp -> {
-                                AuthFollowUpNoticeContent(
-                                    title = "Verification Required",
-                                    body = "Your sign-in returned status ${step.status}. Please retry with Google or GitHub.",
-                                    onBack = onBackToWelcome
-                                )
-                            }
-                            is KlixAuthStep.PendingSessionTasks -> {
-                                AuthFollowUpNoticeContent(
-                                    title = "Session Setup Needed",
-                                    body = "Clerk requires completing: ${step.taskKeys.joinToString(", ")}. Please finish on the web portal and try again.",
-                                    onBack = onBackToWelcome
-                                )
-                            }
-                            is KlixAuthStep.Authenticated -> {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.5.dp,
-                                        color = OnboardingColors.LimeAccent
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = "Signing in as ${step.user.displayName}...",
-                                        style = KlixTypography.bodyPrimary,
-                                        color = KlixInkPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
-
-                // Peeking Klix Bot Mascot anchored over top card seam
-                Image(
-                    painter = painterResource(id = R.drawable.mascot_peeking),
-                    contentDescription = "Klix Bot Mascot",
-                    modifier = Modifier
-                        .size(width = 148.dp, height = 84.dp)
-                        .offset(y = (-20).dp)
-                )
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
         }
+
+        // Peeking Klix Bot Mascot anchored over top card seam
+        Image(
+            painter = painterResource(id = R.drawable.mascot_peeking),
+            contentDescription = "Klix Bot Mascot",
+            modifier = Modifier
+                .size(
+                    width = if (isCompactHeight) 118.dp else 148.dp,
+                    height = if (isCompactHeight) 66.dp else 84.dp
+                )
+                .offset(y = if (isCompactHeight) (-14).dp else (-20).dp)
+        )
     }
 }
 

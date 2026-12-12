@@ -7,10 +7,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,10 +22,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -110,23 +115,35 @@ fun DailyChallengesCarouselScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .blockBackgroundTouches()
             .background(KlixBgRootGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .displayCutoutPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        val isCompactHeight = maxHeight < 480.dp
+        val isWide = maxWidth >= 600.dp
+        val targetCardWidth = if (isCompactHeight) 540.dp else 420.dp
+        val horizontalPagerPadding = if (isWide) {
+            ((maxWidth - targetCardWidth) / 2).coerceAtLeast(36.dp)
+        } else {
+            42.dp
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(vertical = 12.dp),
+                .padding(vertical = if (isCompactHeight) 6.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // 1. Top Row: Points Pill on Left + Circular Close Button on Right
             Row(
                 modifier = Modifier
+                    .widthIn(max = 960.dp)
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -227,21 +244,21 @@ fun DailyChallengesCarouselScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 10.dp))
 
             // 2. Centered Header
             Text(
                 text = "Daily Challenges",
                 style = KlixTypography.displayHero.copy(
-                    fontSize = 30.sp,
-                    lineHeight = 36.sp,
+                    fontSize = if (isCompactHeight) 22.sp else 30.sp,
+                    lineHeight = if (isCompactHeight) 26.sp else 36.sp,
                     letterSpacing = (-0.7).sp
                 ),
                 color = KlixInkPrimary,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
 
             val total = challenges.size.coerceAtLeast(1)
             val currentHumanIndex = (pagerState.currentPage + 1).coerceAtMost(total)
@@ -270,7 +287,7 @@ fun DailyChallengesCarouselScreen(
                 if (challenges.isNotEmpty()) {
                     HorizontalPager(
                         state = pagerState,
-                        contentPadding = PaddingValues(horizontal = 42.dp),
+                        contentPadding = PaddingValues(horizontal = horizontalPagerPadding),
                         pageSpacing = 14.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) { page ->
@@ -287,6 +304,7 @@ fun DailyChallengesCarouselScreen(
                             isReplayRound = profileState.cycleNumber > 1,
                             pageIndex = page,
                             pageOffset = pageOffset,
+                            isCompactHeight = isCompactHeight,
                             onSolveClick = {
                                 feedback.softTap()
                                 onSolveChallenge(challenge)
@@ -324,16 +342,18 @@ fun DailyChallengesCarouselScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            if (!isCompactHeight) {
+                Spacer(modifier = Modifier.height(14.dp))
 
-            Text(
-                text = "Swipe cards to explore",
-                style = KlixTypography.bodySecondary.copy(fontSize = 13.sp),
-                color = KlixInkSecondary,
-                textAlign = TextAlign.Center
-            )
+                Text(
+                    text = "Swipe cards to explore",
+                    style = KlixTypography.bodySecondary.copy(fontSize = 13.sp),
+                    color = KlixInkSecondary,
+                    textAlign = TextAlign.Center
+                )
+            }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
         }
     }
 }
@@ -346,6 +366,7 @@ private fun ChallengeSwipeCard(
     isReplayRound: Boolean,
     pageIndex: Int,
     pageOffset: Float,
+    isCompactHeight: Boolean,
     onSolveClick: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -377,14 +398,14 @@ private fun ChallengeSwipeCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 44.dp)
+            .padding(top = if (isCompactHeight) 6.dp else 44.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
     ) {
         // Peeking Mascot above top-right of the active card
-        if (mascotAlpha > 0.02f) {
+        if (!isCompactHeight && mascotAlpha > 0.02f) {
             Image(
                 painter = painterResource(id = R.drawable.mascot_corner_headphones),
                 contentDescription = "Klix Bot Mascot",
@@ -411,8 +432,9 @@ private fun ChallengeSwipeCard(
                 )
                 .clip(RoundedCornerShape(28.dp))
                 .background(cardColor)
-                .padding(horizontal = 20.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = if (isCompactHeight) 14.dp else 22.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 14.dp)
         ) {
             // Top Row: Language Logo + Difficulty & Points Pills
             Row(

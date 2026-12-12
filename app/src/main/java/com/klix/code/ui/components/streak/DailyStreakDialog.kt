@@ -24,8 +24,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.CheckCircle
@@ -136,12 +139,15 @@ fun DailyStreakDialog(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onDismiss
-                ),
+                )
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             // Outer wrapper gives headroom above the card for the peeking mascot
             Box(
                 modifier = modifier
+                    .widthIn(max = 420.dp)
                     .fillMaxWidth(0.90f)
                     .padding(top = 48.dp)
             ) {

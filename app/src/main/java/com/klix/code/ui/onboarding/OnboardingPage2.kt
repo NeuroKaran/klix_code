@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,8 +28,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
@@ -84,41 +88,53 @@ fun OnboardingPage2(
         installState is SandboxInstallState.ExtractingRootFs ||
         installState is SandboxInstallState.InstallingPackages
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(modifier = Modifier.height(2.dp))
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isCompactHeight = maxHeight < 420.dp
+        val useSingleRowGrid = maxWidth >= 580.dp
 
-        // Peeking Mascot resting on top of the sheet
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            contentAlignment = Alignment.BottomCenter
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.mascot_peeking),
-                contentDescription = "Klix Bot Peeking",
+            if (!isCompactHeight) {
+                Spacer(modifier = Modifier.height(2.dp))
+
+                // Peeking Mascot resting on top of the sheet
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.mascot_peeking),
+                        contentDescription = "Klix Bot Peeking",
+                        modifier = Modifier
+                            .size(width = 110.dp, height = 48.dp)
+                            .offset(y = mascotOffset)
+                    )
+                }
+            }
+
+            // Elevated Sheet Container (28.dp rounded top corners, 0.dp border)
+            Box(
                 modifier = Modifier
-                    .size(width = 110.dp, height = 48.dp)
-                    .offset(y = mascotOffset)
-            )
-        }
-
-        // Elevated Sheet Container (28.dp rounded top corners, 0.dp border)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(OnboardingColors.elevatedSheet(isDark))
-                .padding(horizontal = 20.dp, vertical = 16.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = if (useSingleRowGrid) 16.dp else 0.dp)
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(OnboardingColors.elevatedSheet(isDark))
+                    .padding(
+                        horizontal = 20.dp,
+                        vertical = if (isCompactHeight) 12.dp else 16.dp
+                    )
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                 // Centered Headline with Inline Pill: "Phones [ No Root -> ] \nCan't Compile?"
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -188,66 +204,85 @@ fun OnboardingPage2(
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 18.dp))
 
                 // Inner Bento Container (22.dp radius, #E7EEF5 light, #1B2030 dark, 0.dp border)
                 Box(
                     modifier = Modifier
+                        .widthIn(max = if (useSingleRowGrid) 680.dp else 440.dp)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
                         .background(OnboardingColors.bentoGroup(isDark))
                         .padding(12.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        // Row 1: Python 3 and Node.js
+                    if (useSingleRowGrid) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            ToolchainCard(
-                                tool = ToolchainOption.PYTHON,
-                                isSelected = selectedTools.contains(ToolchainOption.PYTHON),
-                                isDark = isDark,
-                                isEnabled = !isInstalling,
-                                onToggle = { onToggleTool(ToolchainOption.PYTHON) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            ToolchainCard(
-                                tool = ToolchainOption.NODEJS,
-                                isSelected = selectedTools.contains(ToolchainOption.NODEJS),
-                                isDark = isDark,
-                                isEnabled = !isInstalling,
-                                onToggle = { onToggleTool(ToolchainOption.NODEJS) },
-                                modifier = Modifier.weight(1f)
-                            )
+                            ToolchainOption.entries.forEach { tool ->
+                                ToolchainCard(
+                                    tool = tool,
+                                    isSelected = selectedTools.contains(tool),
+                                    isDark = isDark,
+                                    isEnabled = !isInstalling,
+                                    onToggle = { onToggleTool(tool) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            // Row 1: Python 3 and Node.js
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                ToolchainCard(
+                                    tool = ToolchainOption.PYTHON,
+                                    isSelected = selectedTools.contains(ToolchainOption.PYTHON),
+                                    isDark = isDark,
+                                    isEnabled = !isInstalling,
+                                    onToggle = { onToggleTool(ToolchainOption.PYTHON) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ToolchainCard(
+                                    tool = ToolchainOption.NODEJS,
+                                    isSelected = selectedTools.contains(ToolchainOption.NODEJS),
+                                    isDark = isDark,
+                                    isEnabled = !isInstalling,
+                                    onToggle = { onToggleTool(ToolchainOption.NODEJS) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
 
-                        // Row 2: Dash Shell and C / C++
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ToolchainCard(
-                                tool = ToolchainOption.DASH,
-                                isSelected = selectedTools.contains(ToolchainOption.DASH),
-                                isDark = isDark,
-                                isEnabled = !isInstalling,
-                                onToggle = { onToggleTool(ToolchainOption.DASH) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            ToolchainCard(
-                                tool = ToolchainOption.CPP,
-                                isSelected = selectedTools.contains(ToolchainOption.CPP),
-                                isDark = isDark,
-                                isEnabled = !isInstalling,
-                                onToggle = { onToggleTool(ToolchainOption.CPP) },
-                                modifier = Modifier.weight(1f)
-                            )
+                            // Row 2: Dash Shell and C / C++
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                ToolchainCard(
+                                    tool = ToolchainOption.DASH,
+                                    isSelected = selectedTools.contains(ToolchainOption.DASH),
+                                    isDark = isDark,
+                                    isEnabled = !isInstalling,
+                                    onToggle = { onToggleTool(ToolchainOption.DASH) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ToolchainCard(
+                                    tool = ToolchainOption.CPP,
+                                    isSelected = selectedTools.contains(ToolchainOption.CPP),
+                                    isDark = isDark,
+                                    isEnabled = !isInstalling,
+                                    onToggle = { onToggleTool(ToolchainOption.CPP) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // Real-time Install Progress Banner if active
                 AnimatedVisibility(
@@ -351,6 +386,7 @@ fun OnboardingPage2(
                     }
                 }
             }
+        }
         }
     }
 }

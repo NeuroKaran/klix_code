@@ -18,15 +18,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -34,6 +37,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import com.klix.code.ui.adaptive.rememberKlixWindowSpec
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -203,31 +208,40 @@ fun KlixPeekingMascotScaffold(
         val resId = context.resources.getIdentifier("navigation_bar_height", "dimen", "android")
         val resPx = if (resId > 0) context.resources.getDimensionPixelSize(resId) else 0
         val resDp = if (resPx > 0) with(density) { resPx.toDp() } else 0.dp
-        maxOf(navInsetsDp, resDp, composeNavDp, 28.dp)
+        maxOf(navInsetsDp, resDp, composeNavDp, 16.dp)
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(KlixBgRootGradient)
     ) {
+        val isCompactHeight = maxHeight < 480.dp
+        val isWide = maxWidth >= 600.dp
+        val headerHeight = if (isCompactHeight) 68.dp else 170.dp
+
         Column(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .displayCutoutPadding()
+                .imePadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Header backdrop container (170.dp height)
+            // Header backdrop container
             Box(
                 modifier = Modifier
+                    .widthIn(max = if (isWide) 780.dp else Dp.Unspecified)
                     .fillMaxWidth()
-                    .height(170.dp)
+                    .height(headerHeight)
                     .statusBarsPadding(),
-                contentAlignment = Alignment.TopCenter
+                contentAlignment = if (isCompactHeight) Alignment.Center else Alignment.TopCenter
             ) {
                 // Header Title or custom TopBar
                 if (topBar != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .padding(horizontal = 20.dp, vertical = if (isCompactHeight) 6.dp else 12.dp)
                     ) {
                         topBar()
                     }
@@ -236,27 +250,31 @@ fun KlixPeekingMascotScaffold(
                         text = title,
                         style = KlixTypography.screenTitle,
                         color = KlixInkPrimary,
-                        modifier = Modifier.padding(top = 16.dp),
+                        modifier = Modifier.padding(top = if (isCompactHeight) 0.dp else 16.dp),
                         textAlign = TextAlign.Center
                     )
                 }
 
-                // Peeking Mascot Sprite overlapping the sheet
-                Image(
-                    painter = painterResource(id = R.drawable.mascot_peeking),
-                    contentDescription = "Klix Bot Mascot Peeking",
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .offset(y = 12.dp)
-                        .size(width = 135.dp, height = 75.dp)
-                )
+                // Peeking Mascot Sprite overlapping the sheet (omitted on short landscape screens to preserve sheet space)
+                if (!isCompactHeight) {
+                    Image(
+                        painter = painterResource(id = R.drawable.mascot_peeking),
+                        contentDescription = "Klix Bot Mascot Peeking",
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .offset(y = 12.dp)
+                            .size(width = 135.dp, height = 75.dp)
+                    )
+                }
             }
 
             // Main elevated sheet container with 28.dp top radius
             Surface(
                 modifier = Modifier
+                    .widthIn(max = if (isWide) 780.dp else Dp.Unspecified)
                     .fillMaxWidth()
                     .weight(1f)
+                    .padding(horizontal = if (isWide) 16.dp else 0.dp)
                     .border(
                         width = 1.dp,
                         color = KlixBorderHairline,
@@ -272,15 +290,15 @@ fun KlixPeekingMascotScaffold(
                         .padding(
                             start = 18.dp,
                             end = 18.dp,
-                            top = 10.dp,
-                            bottom = 100.dp
+                            top = if (isCompactHeight) 8.dp else 10.dp,
+                            bottom = safeBottomPadding
                         )
                 ) {
                     // Centered 36.dp x 4.dp drag-handle pill
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 12.dp),
+                            .padding(bottom = if (isCompactHeight) 8.dp else 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -313,6 +331,7 @@ fun KlixPrimaryPillButton(
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
     val feedback = rememberKlixFeedback()
+    val isCompactHeight = rememberKlixWindowSpec().isCompactHeight
     Button(
         onClick = {
             feedbackEvent?.let { feedback.perform(it) }
@@ -328,7 +347,7 @@ fun KlixPrimaryPillButton(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(if (isCompactHeight) 46.dp else 54.dp)
             .pressEffect(0.96f)
     ) {
         Row(
@@ -364,19 +383,24 @@ fun KlixFloatingBottomDock(
     }
 ) {
     val feedback = rememberKlixFeedback()
+    val isCompactHeight = rememberKlixWindowSpec().isCompactHeight
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(bottom = 12.dp, start = 20.dp, end = 20.dp),
+            .padding(
+                bottom = if (isCompactHeight) 6.dp else 12.dp,
+                start = 20.dp,
+                end = 20.dp
+            ),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
-                .height(64.dp)
+                .height(if (isCompactHeight) 54.dp else 64.dp)
                 .clip(RoundedCornerShape(32.dp))
                 .background(Color(0xFF121521))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = if (isCompactHeight) 4.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,8 +24,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,41 +75,53 @@ fun OnboardingPage3(
         label = "peekingOffsetP3"
     )
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(modifier = Modifier.height(2.dp))
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isCompactHeight = maxHeight < 420.dp
+        val isWide = maxWidth >= 580.dp
 
-        // Peeking Mascot resting on top of the sheet
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            contentAlignment = Alignment.BottomCenter
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.mascot_peeking),
-                contentDescription = "Klix Bot Peeking",
+            if (!isCompactHeight) {
+                Spacer(modifier = Modifier.height(2.dp))
+
+                // Peeking Mascot resting on top of the sheet
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.mascot_peeking),
+                        contentDescription = "Klix Bot Peeking",
+                        modifier = Modifier
+                            .size(width = 110.dp, height = 48.dp)
+                            .offset(y = mascotOffset)
+                    )
+                }
+            }
+
+            // Elevated Sheet Container (28.dp rounded top corners, 0.dp border)
+            Box(
                 modifier = Modifier
-                    .size(width = 110.dp, height = 48.dp)
-                    .offset(y = mascotOffset)
-            )
-        }
-
-        // Elevated Sheet Container (28.dp rounded top corners, 0.dp border)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(OnboardingColors.elevatedSheet(isDark))
-                .padding(horizontal = 20.dp, vertical = 16.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = if (isWide) 16.dp else 0.dp)
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(OnboardingColors.elevatedSheet(isDark))
+                    .padding(
+                        horizontal = 20.dp,
+                        vertical = if (isCompactHeight) 12.dp else 16.dp
+                    )
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                 // Centered Headline with Inline Pill: "Paying Rent [ AI Copilot ✦ ] \nFor Your Own AI?"
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -175,12 +191,14 @@ fun OnboardingPage3(
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 12.dp else 20.dp))
 
                 // 3 Stacked Borderless Provider Pills
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ProviderPillRow(
                         title = "Google Gemini",
@@ -207,16 +225,19 @@ fun OnboardingPage3(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Trust Vault Card: Shield + AES-256 On-Device Vault • Zero Server Proxy
                 TrustVaultCard(
                     isDark = isDark,
-                    modifier = Modifier.fillMaxWidth(0.92f)
+                    modifier = Modifier
+                        .widthIn(max = 480.dp)
+                        .fillMaxWidth(0.92f)
                 )
 
-                Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.height(12.dp))
             }
+        }
         }
     }
 }
