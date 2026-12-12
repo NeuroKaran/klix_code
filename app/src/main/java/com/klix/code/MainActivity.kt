@@ -1210,8 +1210,8 @@ class MainActivity : ComponentActivity() {
                         val drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
                         ModalDrawerSheet(
                             modifier = Modifier
-                                .widthIn(max = 340.dp)
                                 .fillMaxWidth(0.84f)
+                                .widthIn(max = 340.dp)
                                 .fillMaxHeight(),
                             drawerShape = drawerShape,
                             drawerContainerColor = Color.Transparent,

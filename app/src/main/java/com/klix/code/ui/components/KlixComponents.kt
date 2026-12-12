@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -71,6 +72,8 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -397,7 +400,7 @@ fun KlixFloatingBottomDock(
     ) {
         Row(
             modifier = Modifier
-                .height(if (isCompactHeight) 54.dp else 64.dp)
+                .heightIn(min = if (isCompactHeight) 52.dp else 60.dp)
                 .clip(RoundedCornerShape(32.dp))
                 .background(Color(0xFF121521))
                 .padding(horizontal = 8.dp, vertical = if (isCompactHeight) 4.dp else 6.dp),
@@ -409,6 +412,7 @@ fun KlixFloatingBottomDock(
                 DockItem(
                     tab = tab,
                     isSelected = isSelected,
+                    isCompactHeight = isCompactHeight,
                     onClick = {
                         tabFeedbackEvent(tab, isSelected)?.let { feedback.perform(it) }
                         onTabSelect(tab)
@@ -423,6 +427,7 @@ fun KlixFloatingBottomDock(
 private fun DockItem(
     tab: NavTab,
     isSelected: Boolean,
+    isCompactHeight: Boolean,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -448,7 +453,10 @@ private fun DockItem(
                 onClick = onClick
             )
             .pressEffect(0.93f)
-            .padding(horizontal = if (isSelected) 16.dp else 12.dp, vertical = 8.dp),
+            .padding(
+                horizontal = if (isSelected) 16.dp else 12.dp,
+                vertical = if (isCompactHeight) 5.dp else 7.dp
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (isSelected) {
@@ -490,7 +498,11 @@ private fun DockItem(
                     color = contentColor,
                     fontFamily = PlusJakartaSans,
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                 )
             }
         }

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -109,6 +111,7 @@ import com.klix.code.ui.theme.TextMuted
 import com.klix.code.ui.theme.TextPrimary
 import com.klix.code.ui.theme.TextSecondary
 import com.klix.code.data.workspace.SandboxWorkspace
+import com.klix.code.ui.adaptive.rememberKlixWindowSpec
 import com.klix.code.ui.components.workspace.WorkspaceDropdownSelector
 
 @Composable
@@ -159,6 +162,7 @@ fun FileTreeView(
     }
 
     val isDark = LocalIsDarkTheme.current
+    val isCompactHeight = rememberKlixWindowSpec().isCompactHeight
     val feedback = rememberKlixFeedback()
     val sidePanelGradient = KlixBgRootGradient
 
@@ -184,42 +188,55 @@ fun FileTreeView(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+                .padding(
+                    start = 14.dp,
+                    end = 14.dp,
+                    top = if (isCompactHeight) 8.dp else 14.dp,
+                    bottom = if (isCompactHeight) 4.dp else 8.dp
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
+                modifier = Modifier.weight(1f, fill = false),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "Klix Code",
                     style = com.klix.code.ui.theme.KlixTypography.screenTitle,
-                    color = if (isDark) Color.White else Color(0xFF0C0D14)
+                    color = if (isDark) Color.White else Color(0xFF0C0D14),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(Color(0xFFB5FA36))
                         .clickable(enabled = onCheckForUpdates != null) { onCheckForUpdates?.invoke() }
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "v${BuildConfig.VERSION_NAME}",
                         style = com.klix.code.ui.theme.KlixTypography.codePill,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF224403)
+                        color = Color(0xFF224403),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 rootNode?.let { root ->
                     // New File Button
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .background(if (isDark) Color(0xFF1E2433) else Color.White)
                             .border(
@@ -242,14 +259,14 @@ fun FileTreeView(
                             imageVector = Icons.AutoMirrored.Filled.NoteAdd,
                             contentDescription = "New File",
                             tint = if (isDark) Color.White else Color(0xFF0F172A),
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
 
                     // New Folder Button
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .background(if (isDark) Color(0xFF1E2433) else Color.White)
                             .border(
@@ -272,7 +289,7 @@ fun FileTreeView(
                             imageVector = Icons.Default.CreateNewFolder,
                             contentDescription = "New Folder",
                             tint = if (isDark) Color.White else Color(0xFF0F172A),
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -280,7 +297,7 @@ fun FileTreeView(
                 // Refresh Button
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(if (isDark) Color(0xFF1E2433) else Color.White)
                         .border(
@@ -296,7 +313,7 @@ fun FileTreeView(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = "Refresh",
                         tint = if (isDark) Color.White else Color(0xFF0F172A),
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
@@ -372,53 +389,55 @@ fun FileTreeView(
             }
         }
 
-        if (onOpenStreak != null) {
-            StreakSidebarCard(
-                streakCount = streakState.streakCount,
-                isClaimedToday = streakState.isClaimedToday,
-                weeklyActive = streakState.weeklyActive,
-                weeklyLabels = streakState.weeklyLabels,
-                todayIndex = streakState.todayIndex,
-                onClick = onOpenStreak,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-            )
-        }
+        val renderStreakAndFilesHeader: @Composable () -> Unit = {
+            if (onOpenStreak != null) {
+                StreakSidebarCard(
+                    streakCount = streakState.streakCount,
+                    isClaimedToday = streakState.isClaimedToday,
+                    weeklyActive = streakState.weeklyActive,
+                    weeklyLabels = streakState.weeklyLabels,
+                    todayIndex = streakState.todayIndex,
+                    onClick = onOpenStreak,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+            }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Workspace Files",
-                style = com.klix.code.ui.theme.KlixTypography.sectionHeader,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isDark) Color.White else Color(0xFF0F172A)
-            )
-
-            Text(
-                text = "+ New",
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF3F6212),
+            Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable {
-                        rootNode?.let { root ->
-                            if (!isSandboxInstalled) {
-                                triggerWarning()
-                            } else {
-                                dialogInputText = ""
-                                showCreateFileDialog = root.uri
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Workspace Files",
+                    style = com.klix.code.ui.theme.KlixTypography.sectionHeader,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDark) Color.White else Color(0xFF0F172A)
+                )
+
+                Text(
+                    text = "+ New",
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF3F6212),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            rootNode?.let { root ->
+                                if (!isSandboxInstalled) {
+                                    triggerWarning()
+                                } else {
+                                    dialogInputText = ""
+                                    showCreateFileDialog = root.uri
+                                }
                             }
                         }
-                    }
-                    .pressEffect(0.92f)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            )
+                        .pressEffect(0.92f)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
         }
 
         Box(
@@ -427,12 +446,18 @@ fun FileTreeView(
                 .fillMaxWidth()
         ) {
         if (rootNode == null) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
+                    .verticalScroll(rememberScrollState())
             ) {
+                renderStreakAndFilesHeader()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                 GlassCard(
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -499,6 +524,7 @@ fun FileTreeView(
                     }
                 }
             }
+            }
         } else {
             // Flatten the hierarchy based on expanded states
             val flattenedList = remember(rootNode, expandedMap.toMap()) {
@@ -509,10 +535,16 @@ fun FileTreeView(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                        .verticalScroll(rememberScrollState())
                 ) {
+                    renderStreakAndFilesHeader()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
                     Icon(
                         imageVector = Icons.Default.Folder,
                         contentDescription = null,
@@ -611,6 +643,7 @@ fun FileTreeView(
                             Text("New Folder", fontSize = 12.sp, color = TextPrimary)
                         }
                     }
+                    }
                 }
             } else {
                 LazyColumn(
@@ -618,6 +651,9 @@ fun FileTreeView(
                         .fillMaxSize()
                         .padding(vertical = 4.dp)
                 ) {
+                    item(key = "__streak_and_header__") {
+                        renderStreakAndFilesHeader()
+                    }
                     items(flattenedList, key = { it.uri.toString() }) { node ->
                         FileTreeRow(
                             node = node,
@@ -664,12 +700,14 @@ fun FileTreeView(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
+                .padding(
+                    bottom = if (isCompactHeight) 8.dp else 14.dp,
+                    start = 12.dp,
+                    end = 12.dp
+                ),
             contentAlignment = Alignment.Center
         ) {
             val context = LocalContext.current
-            val isDark = LocalIsDarkTheme.current
-    val feedback = rememberKlixFeedback()
 
             Row(
                 modifier = Modifier
@@ -678,7 +716,7 @@ fun FileTreeView(
                     .border(1.dp, Color(0xFF22283A), CircleShape)
                     .padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 // Segmented Theme Toggle (Light / Dark)
                 Row(
@@ -697,7 +735,7 @@ fun FileTreeView(
                             ThemeManager.setThemeMode(context, ThemeMode.LIGHT)
                         }
                             .pressEffect(0.94f)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -714,7 +752,9 @@ fun FileTreeView(
                                 text = "Light",
                                 style = com.klix.code.ui.theme.KlixTypography.codePill,
                                 fontWeight = FontWeight.Bold,
-                                color = if (!isDark) Color(0xFF0C0D14) else Color(0xFF94A3B8)
+                                color = if (!isDark) Color(0xFF0C0D14) else Color(0xFF94A3B8),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -728,7 +768,7 @@ fun FileTreeView(
                             ThemeManager.setThemeMode(context, ThemeMode.DARK)
                         }
                             .pressEffect(0.94f)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -745,7 +785,9 @@ fun FileTreeView(
                                 text = "Dark",
                                 style = com.klix.code.ui.theme.KlixTypography.codePill,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isDark) Color(0xFF0C0D14) else Color(0xFF94A3B8)
+                                color = if (isDark) Color(0xFF0C0D14) else Color(0xFF94A3B8),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -760,9 +802,9 @@ fun FileTreeView(
                             onOpenSettings?.invoke()
                         }
                         .pressEffect(0.94f)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Settings,
@@ -774,7 +816,9 @@ fun FileTreeView(
                         text = "Settings",
                         style = com.klix.code.ui.theme.KlixTypography.bodySecondary,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

@@ -27,16 +27,16 @@ data class KlixPalette(
 val LightKlixPalette = KlixPalette(
     bgRootGradient = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFF74E4C8), // warm mint-aqua top
-            Color(0xFFA8F0D8),
-            Color(0xFFDAF5E5),
-            Color(0xFFF7F5EC),
-            Color(0xFFFDFBF5)
+            Color(0xFF43BEA0), // warm deep mint-aqua top
+            Color(0xFF88E4C2),
+            Color(0xFFD0F0D5),
+            Color(0xFFF5EEDC),
+            Color(0xFFFAF3E3)  // warm cream-beige bottom
         )
     ),
-    surfaceSheet = Color(0xF5F8F7F2),
-    surfaceBentoGroup = Color(0xFFEFECE3),
-    surfaceCardItem = Color(0xFFFFFFFF),
+    surfaceSheet = Color(0xF5F6F1E6),
+    surfaceBentoGroup = Color(0xFFECE4D5),
+    surfaceCardItem = Color(0xFFFAF5EA),
     surfaceMacroTint = Brush.linearGradient(
         listOf(Color(0xFFE5F8C4), Color(0xFFD9F3E4))
     ),
@@ -44,7 +44,7 @@ val LightKlixPalette = KlixPalette(
         listOf(Color(0xFFFFB36B), Color(0xFFD4F87A), Color(0xFF7CE8C8))
     ),
     primaryCtaBg = Color(0xFF0C0D14),
-    primaryCtaText = Color(0xFFFFFFFF),
+    primaryCtaText = Color(0xFFFAF5EA),
     accentLime = Color(0xFFD5FB66),
     accentLimeText = Color(0xFF4D7C0F),
     inkPrimary = Color(0xFF14171F),
@@ -57,10 +57,10 @@ val LightKlixPalette = KlixPalette(
 val DarkKlixPalette = KlixPalette(
     bgRootGradient = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFF134237), // warm deep emerald-teal top
-            Color(0xFF142B2A),
-            Color(0xFF151A26),
-            Color(0xFF09080C)  // warm obsidian bottom
+            Color(0xFF0B241D), // warm deep emerald-teal top
+            Color(0xFF111E1C),
+            Color(0xFF161820),
+            Color(0xFF110F13)  // warm obsidian bottom
         )
     ),
     surfaceSheet = Color(0xF516161E),

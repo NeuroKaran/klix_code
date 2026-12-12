@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -270,69 +271,77 @@ fun WeeklyStreakSquircleStrip(
     val dayLabels = if (weeklyLabels.size == 7) weeklyLabels else fallbackLabels
     val isDark = LocalIsDarkTheme.current
 
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        for (i in 0 until 7) {
-            val isToday = i == todayIndex
-            val isPast = i < todayIndex
-            val isActive = if (isToday) {
-                isClaimedToday || (i < weeklyActive.size && weeklyActive[i])
-            } else {
-                i < weeklyActive.size && weeklyActive[i]
-            }
-            val isMissed = isPast && !isActive
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val minGap = 4.dp
+        val effectiveSquircleSize = ((maxWidth - minGap * 6) / 7f)
+            .coerceIn(22.dp, squircleSize)
+        val iconSize = (effectiveSquircleSize * 0.5f).coerceAtLeast(12.dp)
+        val crossSize = (effectiveSquircleSize * 0.76f).coerceAtLeast(16.dp)
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = dayLabels[i],
-                    style = com.klix.code.ui.theme.KlixTypography.codePill,
-                    fontSize = 12.sp,
-                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B)
-                )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            for (i in 0 until 7) {
+                val isToday = i == todayIndex
+                val isPast = i < todayIndex
+                val isActive = if (isToday) {
+                    isClaimedToday || (i < weeklyActive.size && weeklyActive[i])
+                } else {
+                    i < weeklyActive.size && weeklyActive[i]
+                }
+                val isMissed = isPast && !isActive
 
-                Box(
-                    modifier = Modifier
-                        .size(squircleSize)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(
-                            when {
-                                isActive -> Color(0xFFB5FA36)
-                                isMissed -> Color.Transparent
-                                isDark -> Color(0xFF2B3346)
-                                else -> Color(0xFFBAC7DF)
-                            }
-                        ),
-                    contentAlignment = Alignment.Center
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (isActive) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            tint = Color(0xFF0C0D14),
-                            modifier = Modifier.size(17.dp)
-                        )
-                    } else if (isMissed) {
-                        TapedCrossMark(
-                            isDark = isDark,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    } else if (isToday) {
-                        Box(
-                            modifier = Modifier
-                                .size(11.dp)
-                                .border(
-                                    width = 2.dp,
-                                    color = if (isDark) Color(0xFFB5FA36) else Color(0xFF0F172A),
-                                    shape = CircleShape
-                                )
-                        )
+                    Text(
+                        text = dayLabels[i],
+                        style = com.klix.code.ui.theme.KlixTypography.codePill,
+                        fontSize = 12.sp,
+                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B)
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(effectiveSquircleSize)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(
+                                when {
+                                    isActive -> Color(0xFFB5FA36)
+                                    isMissed -> Color.Transparent
+                                    isDark -> Color(0xFF2B3346)
+                                    else -> Color(0xFFBAC7DF)
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isActive) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = Color(0xFF0C0D14),
+                                modifier = Modifier.size(iconSize)
+                            )
+                        } else if (isMissed) {
+                            TapedCrossMark(
+                                isDark = isDark,
+                                modifier = Modifier.size(crossSize)
+                            )
+                        } else if (isToday) {
+                            Box(
+                                modifier = Modifier
+                                    .size((effectiveSquircleSize * 0.32f).coerceAtLeast(8.dp))
+                                    .border(
+                                        width = 2.dp,
+                                        color = if (isDark) Color(0xFFB5FA36) else Color(0xFF0F172A),
+                                        shape = CircleShape
+                                    )
+                            )
+                        }
                     }
                 }
             }
