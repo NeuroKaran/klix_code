@@ -113,12 +113,11 @@ data class BlockMemoryRoundSpec(
 )
 
 object BlockMemoryEngine {
-    const val MAX_ROUNDS = 10
     const val INITIAL_LIVES = 3
-    const val DURATION_LIMIT_MS = 90_000L
+    const val DURATION_LIMIT_MS = 60_000L
 
     fun specForRound(round: Int): BlockMemoryRoundSpec {
-        val safeRound = round.coerceIn(1, MAX_ROUNDS)
+        val safeRound = round.coerceAtLeast(1)
         return when (safeRound) {
             1 -> BlockMemoryRoundSpec(round = 1, gridDimension = 3, targetCount = 3, memorizeDurationMs = 1500L)
             2 -> BlockMemoryRoundSpec(round = 2, gridDimension = 3, targetCount = 4, memorizeDurationMs = 1450L)
@@ -129,7 +128,18 @@ object BlockMemoryEngine {
             7 -> BlockMemoryRoundSpec(round = 7, gridDimension = 5, targetCount = 8, memorizeDurationMs = 1250L)
             8 -> BlockMemoryRoundSpec(round = 8, gridDimension = 5, targetCount = 9, memorizeDurationMs = 1200L)
             9 -> BlockMemoryRoundSpec(round = 9, gridDimension = 5, targetCount = 10, memorizeDurationMs = 1150L)
-            else -> BlockMemoryRoundSpec(round = safeRound, gridDimension = 5, targetCount = 11, memorizeDurationMs = 1100L)
+            10 -> BlockMemoryRoundSpec(round = 10, gridDimension = 5, targetCount = 11, memorizeDurationMs = 1100L)
+            else -> {
+                val extraTargets = (safeRound - 10) / 2
+                val targetCount = (11 + extraTargets).coerceAtMost(15)
+                val memorizeMs = (1100L - (safeRound - 10) * 25L).coerceAtLeast(800L)
+                BlockMemoryRoundSpec(
+                    round = safeRound,
+                    gridDimension = 5,
+                    targetCount = targetCount,
+                    memorizeDurationMs = memorizeMs
+                )
+            }
         }
     }
 

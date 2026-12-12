@@ -15,8 +15,8 @@ enum class ArenaGameType(
     BLOCK_MEMORY(
         id = "block_memory",
         title = "Block Memory",
-        badge = "Recall",
-        subtitle = "Visual pattern memory duel"
+        badge = "1 Min",
+        subtitle = "Solve max rounds in 60s"
     ),
     SCHULTE_TABLE(
         id = "schulte_table",

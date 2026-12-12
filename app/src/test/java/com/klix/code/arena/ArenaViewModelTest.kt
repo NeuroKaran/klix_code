@@ -245,6 +245,8 @@ class ArenaViewModelTest {
 
             val round2 = vm.uiState.value.activeGame as ActiveArenaGameState.BlockMemoryPlaying
             assertEquals(2, round2.round)
+            assertEquals(1, round2.roundsSolved)
+            assertEquals(60_000L, round2.durationLimitMs)
             assertTrue(round2.score > 0)
 
             // Wait for round 2 memorize window then lose all 3 lives to end game

@@ -436,6 +436,11 @@ fun BlockMemoryGameScreen(
 ) {
     val isDark = LocalIsDarkTheme.current
     val cardBg = if (isDark) Color(0xFF161D2E) else Color.White
+    val remainingMs = (state.durationLimitMs - state.elapsedMs).coerceAtLeast(0L)
+    val timerFraction = if (state.durationLimitMs > 0L) {
+        (remainingMs.toFloat() / state.durationLimitMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val isUrgent = remainingMs in 1L..10_000L
 
     Box(
         modifier = Modifier
@@ -456,14 +461,14 @@ fun BlockMemoryGameScreen(
     ) {
         ArenaGameTopBar(
             title = "Block Memory",
-            timerText = "${state.score} pts",
-            badgeText = "Round ${state.round}/${state.maxRounds}",
-            secondaryBadgeText = null,
+            timerText = formatCountdownClock(remainingMs),
+            badgeText = "Solved: ${state.roundsSolved}",
+            secondaryBadgeText = "${state.score} pts",
             isDark = isDark,
             onBack = onFinishEarlyOrLeave
         )
 
-        // Hearts & Phase Banner
+        // Hearts, 1-minute countdown bar & Phase Banner
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -471,7 +476,7 @@ fun BlockMemoryGameScreen(
                 .background(cardBg)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -487,11 +492,17 @@ fun BlockMemoryGameScreen(
                 }
             }
 
+            Text(
+                text = "Rnd #${state.round}",
+                style = KlixTypography.caption.copy(fontWeight = FontWeight.Bold),
+                color = KlixInkPrimary
+            )
+
             if (state.isMemorizingPhase) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f).padding(start = 16.dp)
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         text = "Memorize!",
@@ -513,9 +524,18 @@ fun BlockMemoryGameScreen(
                 }
             } else {
                 val remaining = (state.targetIndices.size - state.recalledIndices.size).coerceAtLeast(0)
+                LinearProgressIndicator(
+                    progress = { timerFraction },
+                    color = if (isUrgent) Color(0xFFF97316) else Color(0xFFD5FB66),
+                    trackColor = if (isDark) Color(0xFF232C46) else Color(0xFFE2E8F0),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(7.dp)
+                        .clip(CircleShape)
+                )
                 Text(
-                    text = if (state.finished) "Finished!" else "Recall $remaining left",
-                    style = KlixTypography.bodyPrimary.copy(fontSize = 13.sp),
+                    text = if (state.finished) "Finished!" else "$remaining left",
+                    style = KlixTypography.caption.copy(fontWeight = FontWeight.SemiBold),
                     color = KlixInkPrimary
                 )
             }
@@ -526,6 +546,7 @@ fun BlockMemoryGameScreen(
         }
 
         if (state.finished) {
+            val roundWord = if (state.roundsSolved == 1) "round" else "rounds"
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -537,12 +558,17 @@ fun BlockMemoryGameScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = if (state.livesLeft <= 0) "Out of Lives!" else "All Rounds Cleared!",
+                    text = if (state.livesLeft <= 0) "Out of Lives!" else "Time's Up!",
                     style = KlixTypography.sheetHeader,
                     color = KlixInkPrimary
                 )
                 Text(
-                    text = "Reached Round ${state.round} • ${state.score} pts. Waiting for peers...",
+                    text = "${state.roundsSolved} $roundWord solved • Score: ${state.score} pts",
+                    style = KlixTypography.bodyPrimary,
+                    color = if (isDark) Color(0xFFD5FB66) else Color(0xFF4D7C0F)
+                )
+                Text(
+                    text = "Waiting for other room players to finish...",
                     style = KlixTypography.bodySecondary,
                     color = KlixInkSecondary
                 )

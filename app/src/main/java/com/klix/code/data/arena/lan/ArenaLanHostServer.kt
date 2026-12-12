@@ -635,6 +635,7 @@ class ArenaLanHostServer(
                 ArenaGameType.BLOCK_MEMORY -> participants.sortedWith(
                     compareByDescending<ArenaPlayer> { it.matchScore }
                         .thenBy { it.mistakeCount }
+                        .thenByDescending { it.progressFraction }
                         .thenBy { it.matchFinishTimeMs ?: Long.MAX_VALUE }
                 )
                 ArenaGameType.CODING_SPRINT -> participants.sortedWith(

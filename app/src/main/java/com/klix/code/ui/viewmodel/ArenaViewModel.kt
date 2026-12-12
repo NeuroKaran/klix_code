@@ -92,7 +92,7 @@ sealed interface ActiveArenaGameState {
         val isMultiplayer: Boolean,
         val seed: Long,
         val round: Int = 1,
-        val maxRounds: Int = BlockMemoryEngine.MAX_ROUNDS,
+        val roundsSolved: Int = 0,
         val gridDimension: Int,
         val targetIndices: Set<Int>,
         val recalledIndices: Set<Int> = emptySet(),
@@ -107,6 +107,7 @@ sealed interface ActiveArenaGameState {
         val totalMistakes: Int = 0,
         val startedAtMs: Long,
         val elapsedMs: Long = 0L,
+        val durationLimitMs: Long = BlockMemoryEngine.DURATION_LIMIT_MS,
         val finished: Boolean = false
     ) : ActiveArenaGameState
 
@@ -739,7 +740,8 @@ class ArenaViewModel @JvmOverloads constructor(
                             isMemorizingPhase = true,
                             memorizeRemainingMs = spec.memorizeDurationMs,
                             memorizeTotalMs = spec.memorizeDurationMs,
-                            startedAtMs = now
+                            startedAtMs = now,
+                            durationLimitMs = durationLimitMs
                         )
                     )
                 }
@@ -820,8 +822,33 @@ class ArenaViewModel @JvmOverloads constructor(
                     is ActiveArenaGameState.BlockMemoryPlaying -> {
                         if (active.matchId != matchId || active.finished) break
                         val elapsed = now - active.startedAtMs
-                        if (!isMultiplayer && elapsed >= durationLimitMs) {
-                            finishSoloBlockMemory(active, elapsed)
+                        val limit = active.durationLimitMs.takeIf { it > 0L } ?: durationLimitMs
+                        if (elapsed >= limit) {
+                            if (!isMultiplayer) {
+                                finishSoloBlockMemory(active, elapsed)
+                            } else {
+                                _uiState.update {
+                                    it.copy(
+                                        activeGame = active.copy(
+                                            elapsedMs = limit,
+                                            finished = true
+                                        )
+                                    )
+                                }
+                                val roundWord = if (active.roundsSolved == 1) "round" else "rounds"
+                                emitMultiplayerProgress(
+                                    matchId = active.matchId,
+                                    progressFraction = 1f,
+                                    matchScore = active.score,
+                                    liveStatusText = "${active.roundsSolved} $roundWord • ${active.score} pts",
+                                    finished = true,
+                                    finishTimeMs = limit,
+                                    mistakeCount = active.totalMistakes
+                                )
+                                emitAudioCue(
+                                    if (active.roundsSolved > 0) KlixFeedbackEvent.CELEBRATION else KlixFeedbackEvent.GAME_LOSS
+                                )
+                            }
                             break
                         }
                         _uiState.update { it.copy(activeGame = active.copy(elapsedMs = elapsed)) }
@@ -1058,62 +1085,41 @@ class ArenaViewModel @JvmOverloads constructor(
                 return
             }
 
-            // Round cleared!
+            // Round cleared! Unlimited rounds until the 1-minute timer expires or lives run out.
             val gained = BlockMemoryEngine.computeRoundPoints(active.round, active.roundMistakes)
             val newScore = active.score + gained
+            val newRoundsSolved = active.roundsSolved + 1
             recordStreakOnceForMatch(active.matchId, StreakActivityType.GAME_PLAYED)
 
-            if (active.round >= active.maxRounds) {
-                emitAudioCue(KlixFeedbackEvent.CELEBRATION)
-                val finishedState = active.copy(
-                    recalledIndices = newRecalled,
-                    score = newScore,
-                    elapsedMs = nowElapsed,
-                    finished = true
-                )
-                _uiState.update { it.copy(activeGame = finishedState) }
-                emitMultiplayerProgress(
-                    matchId = active.matchId,
-                    progressFraction = 1f,
-                    matchScore = newScore,
-                    liveStatusText = "Cleared ${active.maxRounds}/${active.maxRounds} • $newScore pts",
-                    finished = true,
-                    finishTimeMs = nowElapsed,
-                    mistakeCount = active.totalMistakes
-                )
-                if (!active.isMultiplayer) {
-                    finishSoloBlockMemory(finishedState, nowElapsed)
-                }
-            } else {
-                val nextRound = active.round + 1
-                val nextSpec = BlockMemoryEngine.specForRound(nextRound)
-                val nextPattern = BlockMemoryEngine.generatePattern(active.seed, nextRound)
-                val advancedState = active.copy(
-                    round = nextRound,
-                    gridDimension = nextSpec.gridDimension,
-                    targetIndices = nextPattern,
-                    recalledIndices = emptySet(),
-                    wrongIndex = null,
-                    isMemorizingPhase = true,
-                    memorizeRemainingMs = nextSpec.memorizeDurationMs,
-                    memorizeTotalMs = nextSpec.memorizeDurationMs,
-                    score = newScore,
-                    roundMistakes = 0,
-                    elapsedMs = nowElapsed
-                )
-                _uiState.update { it.copy(activeGame = advancedState) }
-                emitAudioCue(KlixFeedbackEvent.ROUND_CLEAR)
-                startBlockMemoryMemorizeWindow(active.matchId, nextRound, nextSpec.memorizeDurationMs)
-                emitMultiplayerProgress(
-                    matchId = active.matchId,
-                    progressFraction = (nextRound - 1).toFloat() / active.maxRounds,
-                    matchScore = newScore,
-                    liveStatusText = "Round $nextRound • $newScore pts",
-                    finished = false,
-                    finishTimeMs = null,
-                    mistakeCount = active.totalMistakes
-                )
-            }
+            val nextRound = active.round + 1
+            val nextSpec = BlockMemoryEngine.specForRound(nextRound)
+            val nextPattern = BlockMemoryEngine.generatePattern(active.seed, nextRound)
+            val advancedState = active.copy(
+                round = nextRound,
+                roundsSolved = newRoundsSolved,
+                gridDimension = nextSpec.gridDimension,
+                targetIndices = nextPattern,
+                recalledIndices = emptySet(),
+                wrongIndex = null,
+                isMemorizingPhase = true,
+                memorizeRemainingMs = nextSpec.memorizeDurationMs,
+                memorizeTotalMs = nextSpec.memorizeDurationMs,
+                score = newScore,
+                roundMistakes = 0,
+                elapsedMs = nowElapsed
+            )
+            _uiState.update { it.copy(activeGame = advancedState) }
+            emitAudioCue(KlixFeedbackEvent.ROUND_CLEAR)
+            startBlockMemoryMemorizeWindow(active.matchId, nextRound, nextSpec.memorizeDurationMs)
+            emitMultiplayerProgress(
+                matchId = active.matchId,
+                progressFraction = (newRoundsSolved * 0.1f).coerceAtMost(0.95f),
+                matchScore = newScore,
+                liveStatusText = "$newRoundsSolved solved • $newScore pts",
+                finished = false,
+                finishTimeMs = null,
+                mistakeCount = active.totalMistakes
+            )
         } else {
             // Wrong tile
             val newLives = (active.livesLeft - 1).coerceAtLeast(0)
@@ -1136,9 +1142,9 @@ class ArenaViewModel @JvmOverloads constructor(
 
             emitMultiplayerProgress(
                 matchId = active.matchId,
-                progressFraction = if (outOfLives) 1f else (active.round - 1).toFloat() / active.maxRounds,
+                progressFraction = if (outOfLives) 1f else (active.roundsSolved * 0.1f).coerceAtMost(0.95f),
                 matchScore = active.score,
-                liveStatusText = if (outOfLives) "Round ${active.round} • ${active.score} pts" else "Rnd ${active.round} • $newLives❤",
+                liveStatusText = if (outOfLives) "${active.roundsSolved} solved • ${active.score} pts" else "${active.roundsSolved} solved • $newLives❤",
                 finished = outOfLives,
                 finishTimeMs = if (outOfLives) nowElapsed else null,
                 mistakeCount = newTotalMistakes
@@ -1164,16 +1170,17 @@ class ArenaViewModel @JvmOverloads constructor(
     private fun finishSoloBlockMemory(active: ActiveArenaGameState.BlockMemoryPlaying, elapsedMs: Long) {
         stopActiveGameLoops()
         val reachedRound = if (active.round > 1 || active.score > 0) active.round else 1
+        val roundWord = if (active.roundsSolved == 1) "round" else "rounds"
         if (active.livesLeft <= 0) {
             emitAudioCue(KlixFeedbackEvent.GAME_LOSS)
-        } else if (active.round < active.maxRounds) {
-            emitAudioCue(if (active.score > 0) KlixFeedbackEvent.CELEBRATION else KlixFeedbackEvent.GAME_LOSS)
+        } else {
+            emitAudioCue(if (active.roundsSolved > 0 || active.score > 0) KlixFeedbackEvent.CELEBRATION else KlixFeedbackEvent.GAME_LOSS)
         }
         recordSoloMatchResult(
             matchId = active.matchId,
             gameType = ArenaGameType.BLOCK_MEMORY,
             scoreEarned = active.score,
-            metricDisplay = "Round $reachedRound • ${active.score} pts",
+            metricDisplay = "${active.roundsSolved} $roundWord solved • ${active.score} pts",
             finishTimeMs = elapsedMs,
             blockMemoryLevelReached = reachedRound,
             blockMemoryScore = active.score

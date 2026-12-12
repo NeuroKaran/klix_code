@@ -100,6 +100,27 @@ class ArenaGamesLogicTest {
     }
 
     @Test
+    fun testBlockMemoryOneMinuteAndUnlimitedRounds() {
+        assertEquals(60_000L, BlockMemoryEngine.DURATION_LIMIT_MS)
+
+        val r11 = BlockMemoryEngine.specForRound(11)
+        assertEquals(11, r11.round)
+        assertEquals(5, r11.gridDimension)
+        assertTrue(r11.targetCount >= 11)
+
+        val r25 = BlockMemoryEngine.specForRound(25)
+        assertEquals(25, r25.round)
+        assertEquals(5, r25.gridDimension)
+        assertTrue(r25.targetCount in 11..15)
+        assertTrue(r25.memorizeDurationMs >= 800L)
+
+        val p11 = BlockMemoryEngine.generatePattern(777L, 11)
+        val p15 = BlockMemoryEngine.generatePattern(777L, 15)
+        assertEquals(r11.targetCount, p11.size)
+        assertNotEquals(p11, p15)
+    }
+
+    @Test
     fun testPlacementBonuses() {
         assertEquals(0, ArenaPlacementScoring.placementBonus(rank = 1, totalPlayers = 1))
         assertEquals(100, ArenaPlacementScoring.placementBonus(rank = 1, totalPlayers = 3))
