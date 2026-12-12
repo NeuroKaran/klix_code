@@ -33,6 +33,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,13 +79,39 @@ fun DailyChallengesFolderCard(
     }
 
     val frontCardBg = if (isDark) Color(0xFF161D2E) else Color(0xFFFFFFFF)
-    val leftCardBg = if (isDark) Color(0xFF1D3B32) else Color(0xFFC5F2D6)
-    val centerCardBg = Color(0xFFD5FB66)
-    val rightCardBg = if (isDark) Color(0xFF27304A) else Color(0xFFFFFFFF)
 
     val firstChallenge = challenges.getOrNull(0)
     val secondChallenge = challenges.getOrNull(1)
     val thirdChallenge = challenges.getOrNull(2)
+
+    fun isCompleted(challenge: CodingChallenge?): Boolean {
+        if (challenge == null) return false
+        val progress = profileState.progressById[challenge.id]
+        return challenge.id in profileState.batchSolvedIds ||
+            (profileState.cycleNumber == 1 && progress?.isSolved == true)
+    }
+
+    val firstCompleted = isCompleted(firstChallenge)
+    val secondCompleted = isCompleted(secondChallenge)
+    val thirdCompleted = isCompleted(thirdChallenge)
+
+    val leftCardBg = when {
+        secondCompleted -> if (isDark) Color(0xFF202634) else Color(0xFFE2E6EC)
+        isDark -> Color(0xFF1D3B32)
+        else -> Color(0xFFC5F2D6)
+    }
+    val centerCardBg = when {
+        firstCompleted -> if (isDark) Color(0xFF232938) else Color(0xFFE5E7EB)
+        else -> Color(0xFFD5FB66)
+    }
+    val rightCardBg = when {
+        thirdCompleted -> if (isDark) Color(0xFF202634) else Color(0xFFE8EBEF)
+        isDark -> Color(0xFF27304A)
+        else -> Color(0xFFFFFFFF)
+    }
+    val grayscaleFilter = remember {
+        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+    }
 
     val readyCount = profileState.remainingCount
     val statusBadgeText = when {
@@ -171,7 +199,11 @@ fun DailyChallengesFolderCard(
                         text = secondChallenge?.shortTitle ?: "Palindrome",
                         style = KlixTypography.caption,
                         fontWeight = FontWeight.Bold,
-                        color = if (isDark) Color(0xFFA7F3D0) else Color(0xFF0F766E),
+                        color = when {
+                            secondCompleted -> if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                            isDark -> Color(0xFFA7F3D0)
+                            else -> Color(0xFF0F766E)
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 18.dp)
@@ -198,6 +230,8 @@ fun DailyChallengesFolderCard(
                     Image(
                         painter = painterResource(id = rightLogo),
                         contentDescription = null,
+                        colorFilter = if (thirdCompleted) grayscaleFilter else null,
+                        alpha = if (thirdCompleted) 0.45f else 1f,
                         modifier = Modifier
                             .size(22.dp)
                             .align(Alignment.TopEnd)
@@ -206,7 +240,11 @@ fun DailyChallengesFolderCard(
                         text = thirdChallenge?.shortTitle ?: "FizzBuzz",
                         style = KlixTypography.cardTitle,
                         fontSize = 13.sp,
-                        color = KlixInkPrimary,
+                        color = if (thirdCompleted) {
+                            if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                        } else {
+                            KlixInkPrimary
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 18.dp)
@@ -229,13 +267,23 @@ fun DailyChallengesFolderCard(
                             modifier = Modifier
                                 .size(26.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0x1A0C0D14)),
+                                .background(
+                                    if (firstCompleted) {
+                                        if (isDark) Color(0x1FFFFFFF) else Color(0x140C0D14)
+                                    } else {
+                                        Color(0x1A0C0D14)
+                                    }
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_icon_terminal_prompt),
                                 contentDescription = null,
-                                tint = Color(0xFF0C0D14),
+                                tint = if (firstCompleted) {
+                                    if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                                } else {
+                                    Color(0xFF0C0D14)
+                                },
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -245,7 +293,11 @@ fun DailyChallengesFolderCard(
                             style = KlixTypography.sectionHeader,
                             fontSize = 15.5.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF0C0D14),
+                            color = if (firstCompleted) {
+                                if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                            } else {
+                                Color(0xFF0C0D14)
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

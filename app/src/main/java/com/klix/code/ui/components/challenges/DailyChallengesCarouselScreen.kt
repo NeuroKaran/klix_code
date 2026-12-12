@@ -47,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
@@ -371,21 +373,36 @@ private fun ChallengeSwipeCard(
 ) {
     val isDark = LocalIsDarkTheme.current
 
-    val activeCardColor = if (isDark) Color(0xFF1E2538) else Color(0xFFFFFFFF)
-    val peekingTint = when (pageIndex % 3) {
-        0 -> if (isDark) Color(0xFF1A332C) else Color(0xFFD6F4E2)
-        1 -> if (isDark) Color(0xFF1B243D) else Color(0xFFD8E4FC)
-        else -> if (isDark) Color(0xFF26213D) else Color(0xFFE3DFFC)
+    val activeCardColor = when {
+        isSolved -> if (isDark) Color(0xFF1A1F2B) else Color(0xFFF3F4F6)
+        isDark -> Color(0xFF1E2538)
+        else -> Color(0xFFFFFFFF)
+    }
+    val peekingTint = if (isSolved) {
+        if (isDark) Color(0xFF202531) else Color(0xFFE5E7EB)
+    } else {
+        when (pageIndex % 3) {
+            0 -> if (isDark) Color(0xFF1A332C) else Color(0xFFD6F4E2)
+            1 -> if (isDark) Color(0xFF1B243D) else Color(0xFFD8E4FC)
+            else -> if (isDark) Color(0xFF26213D) else Color(0xFFE3DFFC)
+        }
     }
     val cardColor = lerp(activeCardColor, peekingTint, pageOffset)
     val scale = 1f - (pageOffset * 0.065f)
     val mascotAlpha = (1f - pageOffset * 2.2f).coerceIn(0f, 1f)
 
-    val (diffBg, diffFg) = when (challenge.difficulty) {
-        ChallengeDifficulty.VERY_EASY -> if (isDark) Color(0xFF162D4C) to Color(0xFF7DD3FC) else Color(0xFFDBEAFE) to Color(0xFF1D4ED8)
-        ChallengeDifficulty.EASY -> if (isDark) Color(0xFF133A2E) to Color(0xFF6EE7B7) else Color(0xFFD5F5E3) to Color(0xFF0F766E)
-        ChallengeDifficulty.MEDIUM -> if (isDark) Color(0xFF3A2C12) to Color(0xFFFCD34D) else Color(0xFFFEF3C7) to Color(0xFFB45309)
-        ChallengeDifficulty.HARD -> if (isDark) Color(0xFF2E1E44) to Color(0xFFC4B5FD) else Color(0xFFEDE9FE) to Color(0xFF6D28D9)
+    val (diffBg, diffFg) = if (isSolved) {
+        if (isDark) Color(0xFF272D3B) to Color(0xFF94A3B8) else Color(0xFFE2E8F0) to Color(0xFF64748B)
+    } else {
+        when (challenge.difficulty) {
+            ChallengeDifficulty.VERY_EASY -> if (isDark) Color(0xFF162D4C) to Color(0xFF7DD3FC) else Color(0xFFDBEAFE) to Color(0xFF1D4ED8)
+            ChallengeDifficulty.EASY -> if (isDark) Color(0xFF133A2E) to Color(0xFF6EE7B7) else Color(0xFFD5F5E3) to Color(0xFF0F766E)
+            ChallengeDifficulty.MEDIUM -> if (isDark) Color(0xFF3A2C12) to Color(0xFFFCD34D) else Color(0xFFFEF3C7) to Color(0xFFB45309)
+            ChallengeDifficulty.HARD -> if (isDark) Color(0xFF2E1E44) to Color(0xFFC4B5FD) else Color(0xFFEDE9FE) to Color(0xFF6D28D9)
+        }
+    }
+    val grayscaleFilter = remember {
+        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
     }
 
     val logoRes = when (challenge.language) {
@@ -445,6 +462,8 @@ private fun ChallengeSwipeCard(
                 Image(
                     painter = painterResource(id = logoRes),
                     contentDescription = challenge.language.displayName,
+                    colorFilter = if (isSolved) grayscaleFilter else null,
+                    alpha = if (isSolved) 0.55f else 1f,
                     modifier = Modifier.size(30.dp)
                 )
 
@@ -472,8 +491,11 @@ private fun ChallengeSwipeCard(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(
-                                if (isSolved) Color(0xFFD5FB66)
-                                else if (isDark) Color(0xFF28324D) else Color(0xFFEEF4FF)
+                                if (isSolved) {
+                                    if (isDark) Color(0xFF272D3B) else Color(0xFFE2E8F0)
+                                } else {
+                                    if (isDark) Color(0xFF28324D) else Color(0xFFEEF4FF)
+                                }
                             )
                             .padding(horizontal = 9.dp, vertical = 5.dp)
                     ) {
@@ -485,7 +507,7 @@ private fun ChallengeSwipeCard(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = "Solved",
-                                    tint = Color(0xFF0C0D14),
+                                    tint = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B),
                                     modifier = Modifier.size(12.dp)
                                 )
                             }
@@ -495,8 +517,11 @@ private fun ChallengeSwipeCard(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = if (isSolved) Color(0xFF0C0D14)
-                                else if (isDark) Color(0xFFD5FB66) else Color(0xFF1D4ED8)
+                                color = if (isSolved) {
+                                    if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                                } else {
+                                    if (isDark) Color(0xFFD5FB66) else Color(0xFF1D4ED8)
+                                }
                             )
                         }
                     }
@@ -578,14 +603,24 @@ private fun ChallengeSwipeCard(
                 )
             }
 
-            // Full-Width Bright Lime CTA Pill: ">_ Solve Now"
+            // Full-Width Bright Lime CTA Pill: ">_ Solve Now" (or muted when solved)
             val ctaFeedback = rememberKlixFeedback()
+            val ctaBg = if (isSolved) {
+                if (isDark) Color(0xFF272D3B) else Color(0xFFE2E8F0)
+            } else {
+                Color(0xFFD5FB66)
+            }
+            val ctaFg = if (isSolved) {
+                if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
+            } else {
+                Color(0xFF0C0D14)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFD5FB66))
+                    .background(ctaBg)
                     .clickable {
                         ctaFeedback.softTap()
                         onSolveClick()
@@ -600,13 +635,13 @@ private fun ChallengeSwipeCard(
                     Icon(
                         painter = painterResource(id = R.drawable.ic_icon_terminal_prompt),
                         contentDescription = null,
-                        tint = Color(0xFF0C0D14),
+                        tint = ctaFg,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = if (isSolved) "Solved • View Code" else "Solve Now",
                         style = KlixTypography.buttonText.copy(fontSize = 15.5.sp),
-                        color = Color(0xFF0C0D14)
+                        color = ctaFg
                     )
                 }
             }
