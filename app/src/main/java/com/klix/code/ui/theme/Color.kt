@@ -64,11 +64,11 @@ val GlassBorder = Color(0xFF2E3B52)           // Crisp solid border
 val GlassBorderHighlight = Color(0xFF3E4F6E)  // Solid top rim border
 
 val LightBase = Color(0xFFF7F5EC)
-val LightSurface = Color(0xFFFFFFFF)
+val LightSurface = Color(0xFFFAF5EA)
 val LightSurfaceVariant = Color(0xFFF1EFE6)
 val LightBorder = Color(0xFF94A3B8)           // High-contrast, easily visible border
-val LightGlassSurface = Color(0xFFFFFFFF)     // 100% solid surface
-val LightGlassElevated = Color(0xFFFFFFFF)    // 100% solid elevated modal
+val LightGlassSurface = Color(0xFFFAF5EA)     // 100% solid warm cream surface
+val LightGlassElevated = Color(0xFFFAF5EA)    // 100% solid elevated warm cream modal
 val LightGlassPill = Color(0xFFF1F5F9)        // 100% solid pill
 val LightGlassBorder = Color(0xFF94A3B8)      // High-contrast visible border
 val LightGlassBorderHighlight = Color(0xFF64748B) // High-contrast rim border
@@ -116,7 +116,7 @@ val LightDiffAddedTextValue = Color(0xFF1A7F37)
 val LightDiffRemovedBgValue = Color(0xFFFEE2E2)
 val LightDiffRemovedTextValue = Color(0xFFCF222E)
 
-val LightTabActiveBgValue = Color(0xFFFFFFFF)
+val LightTabActiveBgValue = Color(0xFFFAF5EA)
 val LightTabInactiveBgValue = Color(0xFFEAEEF2)
 
 // ==========================================
