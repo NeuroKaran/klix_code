@@ -15,16 +15,23 @@ import com.klix.code.data.workspace.SandboxWorkspace
 import com.klix.code.data.workspace.SandboxWorkspaceManager
 import com.klix.code.data.workspace.SandboxWorkspaceManagerImpl
 import com.klix.code.data.telemetry.KlixTelemetry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class EditorViewModel @JvmOverloads constructor(
     application: Application,
     private val repository: WorkspaceRepository = WorkspaceRepositoryImpl(application),
-    val workspaceManager: SandboxWorkspaceManager = SandboxWorkspaceManagerImpl(application)
+    val workspaceManager: SandboxWorkspaceManager = SandboxWorkspaceManagerImpl(application),
+    scopeOverride: CoroutineScope? = null
 ) : AndroidViewModel(application) {
+
+    private val vmScope: CoroutineScope = scopeOverride ?: viewModelScope
 
     val activeWorkspace: StateFlow<SandboxWorkspace?> = workspaceManager.activeWorkspace
     val workspaces: StateFlow<List<SandboxWorkspace>> = workspaceManager.workspaces
@@ -74,8 +81,13 @@ class EditorViewModel @JvmOverloads constructor(
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    private val _autoSavedOnLeaveEvents = MutableSharedFlow<List<EditorTab>>(extraBufferCapacity = 8)
+    val autoSavedOnLeaveEvents: SharedFlow<List<EditorTab>> = _autoSavedOnLeaveEvents.asSharedFlow()
+
+    private val pendingClosingUris = mutableSetOf<Uri>()
+
     init {
-        viewModelScope.launch {
+        vmScope.launch {
             workspaceManager.initialize()
             val active = workspaceManager.activeWorkspace.value
             if (active != null) {
@@ -88,20 +100,25 @@ class EditorViewModel @JvmOverloads constructor(
     }
 
     fun switchWorkspace(workspaceId: String) {
-        viewModelScope.launch {
+        vmScope.launch {
             val current = workspaceManager.activeWorkspace.value
+            val autoSavedTabs = autosaveTabsInternal()
             if (current != null) {
                 workspaceTabsMap[current.id] = _openTabs.value
                 workspaceActiveTabMap[current.id] = _activeTabUri.value
             }
             val target = workspaceManager.switchWorkspace(workspaceId) ?: return@launch
             openWorkspaceInternal(target)
+            if (autoSavedTabs.isNotEmpty()) {
+                _autoSavedOnLeaveEvents.tryEmit(autoSavedTabs)
+            }
         }
     }
 
     fun createWorkspace(name: String) {
-        viewModelScope.launch {
+        vmScope.launch {
             val current = workspaceManager.activeWorkspace.value
+            val autoSavedTabs = autosaveTabsInternal()
             if (current != null) {
                 workspaceTabsMap[current.id] = _openTabs.value
                 workspaceActiveTabMap[current.id] = _activeTabUri.value
@@ -109,12 +126,15 @@ class EditorViewModel @JvmOverloads constructor(
             val result = workspaceManager.createWorkspace(name)
             result.onSuccess { newWs ->
                 openWorkspaceInternal(newWs)
+                if (autoSavedTabs.isNotEmpty()) {
+                    _autoSavedOnLeaveEvents.tryEmit(autoSavedTabs)
+                }
             }
         }
     }
 
     fun deleteWorkspace(workspaceId: String) {
-        viewModelScope.launch {
+        vmScope.launch {
             workspaceTabsMap.remove(workspaceId)
             workspaceActiveTabMap.remove(workspaceId)
             val success = workspaceManager.deleteWorkspace(workspaceId)
@@ -148,14 +168,14 @@ class EditorViewModel @JvmOverloads constructor(
     }
 
     fun loadRecentProjects() {
-        viewModelScope.launch {
+        vmScope.launch {
             val list = workspaceManager.getWorkspaces()
             _recentProjects.value = list.map { ProjectItem(it.rootUri, it.name, it.lastOpened) }
         }
     }
 
     fun openSandboxWorkspace() {
-        viewModelScope.launch {
+        vmScope.launch {
             val active = workspaceManager.activeWorkspace.value
             if (active != null) {
                 openWorkspaceInternal(active)
@@ -169,7 +189,7 @@ class EditorViewModel @JvmOverloads constructor(
             switchWorkspace(existingWs.id)
             return
         }
-        viewModelScope.launch {
+        vmScope.launch {
             _isLoading.value = true
             _statusMessage.value = "Opening project $name..."
             try {
@@ -186,7 +206,7 @@ class EditorViewModel @JvmOverloads constructor(
 
     fun refreshTree() {
         val proj = _currentProject.value ?: return
-        viewModelScope.launch {
+        vmScope.launch {
             _isLoading.value = true
             try {
                 val tree = repository.loadTree(proj.uri)
@@ -208,7 +228,7 @@ class EditorViewModel @JvmOverloads constructor(
             return
         }
 
-        viewModelScope.launch {
+        vmScope.launch {
             _isLoading.value = true
             try {
                 val content = repository.readFile(fileNode.uri)
@@ -279,21 +299,9 @@ class EditorViewModel @JvmOverloads constructor(
             return
         }
 
-        viewModelScope.launch {
+        vmScope.launch {
             try {
-                repository.writeFile(tab.uri, tab.content)
-                _openTabs.value = _openTabs.value.map {
-                    if (it.uri == uri) it.copy(isModified = false, originalContent = it.content) else it
-                }
-                _statusMessage.value = "Saved ${tab.name}"
-                KlixTelemetry.recordBreadcrumb(
-                    category = "editor.file",
-                    message = "Saved tab ${tab.name}",
-                    data = mapOf("file" to tab.name)
-                )
-            } catch (e: Exception) {
-                _statusMessage.value = "Error saving file: ${e.message}"
-                KlixTelemetry.recordError(e, "Error saving file ${tab.name}", mapOf("file" to tab.name))
+                persistTabToDisk(tab)
             } finally {
                 onComplete?.invoke()
             }
@@ -301,18 +309,83 @@ class EditorViewModel @JvmOverloads constructor(
     }
 
     fun saveAndCloseTab(uri: Uri) {
-        val tab = _openTabs.value.find { it.uri == uri }
-        if (tab != null && tab.isModified) {
-            saveTab(uri) {
-                closeTab(uri)
-            }
-        } else {
+        val tab = _openTabs.value.find { it.uri == uri } ?: return
+        if (!tab.isModified) {
             closeTab(uri)
+            return
+        }
+        if (!pendingClosingUris.add(uri)) return
+
+        vmScope.launch {
+            try {
+                val savedTab = persistTabToDisk(tab)
+                if (savedTab != null) {
+                    closeTab(uri)
+                    _statusMessage.value = "Auto-saved ${savedTab.name}"
+                    _autoSavedOnLeaveEvents.tryEmit(listOf(savedTab))
+                }
+            } finally {
+                pendingClosingUris.remove(uri)
+            }
+        }
+    }
+
+    fun autosaveModifiedTabs(emitLeavePopup: Boolean = false) {
+        if (_openTabs.value.none { it.isModified }) return
+        vmScope.launch {
+            val savedTabs = autosaveTabsInternal()
+            if (savedTabs.isNotEmpty()) {
+                _statusMessage.value = if (savedTabs.size == 1) {
+                    "Auto-saved ${savedTabs.first().name}"
+                } else {
+                    "Auto-saved ${savedTabs.size} files"
+                }
+                if (emitLeavePopup) {
+                    _autoSavedOnLeaveEvents.tryEmit(savedTabs)
+                }
+            }
+        }
+    }
+
+    private suspend fun autosaveTabsInternal(): List<EditorTab> {
+        val modifiedTabs = _openTabs.value.filter { it.isModified }
+        if (modifiedTabs.isEmpty()) return emptyList()
+        val savedTabs = mutableListOf<EditorTab>()
+        for (tab in modifiedTabs) {
+            persistTabToDisk(tab)?.let { savedTabs.add(it) }
+        }
+        return savedTabs
+    }
+
+    private suspend fun persistTabToDisk(tab: EditorTab): EditorTab? {
+        return try {
+            repository.writeFile(tab.uri, tab.content)
+            val savedTab = tab.copy(isModified = false, originalContent = tab.content)
+            _openTabs.value = _openTabs.value.map {
+                if (it.uri == tab.uri && it.content == tab.content) savedTab else it
+            }
+            val activeWsId = workspaceManager.activeWorkspace.value?.id
+            if (activeWsId != null) {
+                workspaceTabsMap[activeWsId] = workspaceTabsMap[activeWsId]?.map {
+                    if (it.uri == tab.uri && it.content == tab.content) savedTab else it
+                } ?: emptyList()
+            }
+            _statusMessage.value = "Saved ${tab.name}"
+            KlixTelemetry.recordBreadcrumb(
+                category = "editor.file",
+                message = "Saved tab ${tab.name}",
+                data = mapOf("file" to tab.name)
+            )
+            savedTab
+        } catch (e: Exception) {
+            _statusMessage.value = "Error saving file: ${e.message}"
+            KlixTelemetry.recordError(e, "Error saving file ${tab.name}", mapOf("file" to tab.name))
+            null
         }
     }
 
     fun createFile(parentUri: Uri, fileName: String) {
-        viewModelScope.launch {
+        vmScope.launch {
             try {
                 val newUri = repository.createFile(parentUri, fileName)
                 if (newUri != null) {
@@ -328,7 +401,7 @@ class EditorViewModel @JvmOverloads constructor(
     }
 
     fun createDirectory(parentUri: Uri, dirName: String) {
-        viewModelScope.launch {
+        vmScope.launch {
             try {
                 val newUri = repository.createDirectory(parentUri, dirName)
                 if (newUri != null) {
@@ -342,7 +415,7 @@ class EditorViewModel @JvmOverloads constructor(
     }
 
     fun deleteNode(node: FileNode) {
-        viewModelScope.launch {
+        vmScope.launch {
             try {
                 val deleted = repository.delete(node.uri)
                 if (deleted) {
@@ -357,7 +430,7 @@ class EditorViewModel @JvmOverloads constructor(
     }
 
     fun renameNode(node: FileNode, newName: String) {
-        viewModelScope.launch {
+        vmScope.launch {
             try {
                 val renamed = repository.rename(node.uri, newName)
                 if (renamed) {
@@ -416,7 +489,7 @@ class EditorViewModel @JvmOverloads constructor(
         val uri = diff.fileUri
         if (uri != null) {
             updateTabContentForUri(uri, diff.modifiedText)
-            viewModelScope.launch {
+            vmScope.launch {
                 try {
                     repository.writeFile(uri, diff.modifiedText)
                     _statusMessage.value = "Applied diff to ${diff.filePath}"

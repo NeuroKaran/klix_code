@@ -156,14 +156,14 @@ import com.klix.code.ui.theme.KlixSurfaceCardItem
 import com.klix.code.ui.theme.KlixSurfaceSheet
 import com.klix.code.ui.theme.KlixTypography
 import com.klix.code.data.model.EditorTab
+import com.klix.code.ui.components.AutoSaveBentoPopup
+import com.klix.code.ui.components.AutoSavePopupEvent
 import com.klix.code.ui.components.DiffViewerDialog
-import com.klix.code.ui.components.EditorAccessoryBar
 import com.klix.code.ui.components.EditorTabBar
 import com.klix.code.ui.components.FileTreeView
 import com.klix.code.ui.components.FindReplaceBar
 import com.klix.code.ui.components.RecentProjectsDialog
 import com.klix.code.ui.components.SoraEditorView
-import com.klix.code.ui.components.UnsavedChangesDialog
 import com.klix.code.ui.components.rememberEditorController
 import com.klix.code.ui.theme.AccentPrimary
 import com.klix.code.ui.theme.AccentSecondary
@@ -360,7 +360,7 @@ class MainActivity : ComponentActivity() {
                 var isDailyChallengesOpen by rememberSaveable { mutableStateOf(false) }
                 var isArenaOpen by rememberSaveable { mutableStateOf(false) }
                 var isOverflowMenuExpanded by rememberSaveable { mutableStateOf(false) }
-                var pendingUnsavedTabToClose by remember { mutableStateOf<EditorTab?>(null) }
+                var autoSavePopupEvent by remember { mutableStateOf<AutoSavePopupEvent?>(null) }
 
                 val challengeProfile by challengeViewModel.profileState.collectAsState()
                 val isChallengeVerifying by challengeViewModel.isVerifying.collectAsState()
@@ -620,6 +620,22 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                LaunchedEffect(Unit) {
+                    viewModel.autoSavedOnLeaveEvents.collect { savedFiles ->
+                        if (savedFiles.isNotEmpty()) {
+                            feedback.success()
+                            autoSavePopupEvent = AutoSavePopupEvent(files = savedFiles)
+                        }
+                    }
+                }
+
+                LaunchedEffect(autoSavePopupEvent?.id) {
+                    if (autoSavePopupEvent != null) {
+                        delay(4200L)
+                        autoSavePopupEvent = null
+                    }
+                }
+
                 val currentOpenTab = openTabs.find { it.uri == activeTabUri }
                 val openTabChallenge = currentOpenTab?.let { challengeViewModel.getChallengeForUri(it.uri) }
                 val isOpenTabRunnable = remember(currentOpenTab, activeWorkspace, installedTools, isSandboxInstalled) {
@@ -739,6 +755,7 @@ class MainActivity : ComponentActivity() {
                             Lifecycle.Event.ON_STOP -> {
                                 if (!this@MainActivity.isChangingConfigurations) {
                                     wasBackgrounded = true
+                                    viewModel.autosaveModifiedTabs(emitLeavePopup = false)
                                 }
                             }
                             else -> Unit
@@ -887,8 +904,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // Central System Back & Edge Gesture Navigation Handler
-                val hasActiveOverlay = pendingUnsavedTabToClose != null ||
-                    showAgentPromptDialog ||
+                val hasActiveOverlay = showAgentPromptDialog ||
                     showRecentProjectsDialog ||
                     showDailyStreakDialog ||
                     isDailyChallengesOpen ||
@@ -910,9 +926,6 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = shouldHandleBack) {
                     feedback.sheetClose()
                     when {
-                        pendingUnsavedTabToClose != null -> {
-                            pendingUnsavedTabToClose = null
-                        }
                         showAgentPromptDialog -> {
                             showAgentPromptDialog = false
                         }
@@ -973,10 +986,10 @@ class MainActivity : ComponentActivity() {
                                 if (activeTab.isModified) {
                                     KlixTelemetry.recordBreadcrumb(
                                         category = "ui.navigation",
-                                        message = "Back pressed: prompted unsaved changes",
+                                        message = "Back pressed: auto-saved and closed active tab",
                                         data = mapOf("file" to activeTab.name)
                                     )
-                                    pendingUnsavedTabToClose = activeTab
+                                    viewModel.saveAndCloseTab(activeTab.uri)
                                 } else {
                                     KlixTelemetry.recordBreadcrumb(
                                         category = "ui.navigation",
@@ -1596,13 +1609,6 @@ class MainActivity : ComponentActivity() {
                             bottomBar = {
                                 if (openTabs.isNotEmpty()) {
                                     Column(modifier = Modifier.fillMaxWidth()) {
-                                        if (openTabs.isNotEmpty() && activeTabUri != null) {
-                                            EditorAccessoryBar(
-                                                controller = editorController,
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        }
-
                                         // Bottom Status Bar
                                         Row(
                                             modifier = Modifier
@@ -1725,7 +1731,12 @@ class MainActivity : ComponentActivity() {
                                     onCloseTab = { uri ->
                                         val tab = openTabs.find { it.uri == uri }
                                         if (tab?.isModified == true) {
-                                            pendingUnsavedTabToClose = tab
+                                            KlixTelemetry.recordBreadcrumb(
+                                                category = "editor.lifecycle",
+                                                message = "Tab closed: auto-saved modified tab",
+                                                data = mapOf("file" to tab.name)
+                                            )
+                                            viewModel.saveAndCloseTab(uri)
                                         } else {
                                             viewModel.closeTab(uri)
                                         }
@@ -2461,42 +2472,6 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // Unsaved Changes Confirmation Dialog
-                pendingUnsavedTabToClose?.let { tab ->
-                    UnsavedChangesDialog(
-                        tab = tab,
-                        onSaveAndClose = {
-                            feedback.success()
-                            KlixTelemetry.recordBreadcrumb(
-                                category = "editor.lifecycle",
-                                message = "Unsaved changes: Save & Close",
-                                data = mapOf("file" to tab.name)
-                            )
-                            viewModel.saveAndCloseTab(tab.uri)
-                            pendingUnsavedTabToClose = null
-                        },
-                        onCloseWithoutSaving = {
-                            feedback.toggle(false)
-                            KlixTelemetry.recordBreadcrumb(
-                                category = "editor.lifecycle",
-                                message = "Unsaved changes: Close without saving",
-                                data = mapOf("file" to tab.name)
-                            )
-                            viewModel.closeTab(tab.uri)
-                            pendingUnsavedTabToClose = null
-                        },
-                        onCancel = {
-                            feedback.sheetClose()
-                            KlixTelemetry.recordBreadcrumb(
-                                category = "editor.lifecycle",
-                                message = "Unsaved changes: Keep editing",
-                                data = mapOf("file" to tab.name)
-                            )
-                            pendingUnsavedTabToClose = null
-                        }
-                    )
-                }
-
                 // Full-screen In-App Update Overlay
                 AnimatedVisibility(
                     visible = isUpdateDialogVisible,
@@ -2510,15 +2485,30 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                Box(
+                Column(
                     modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.TopCenter
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     StreakUnlockedToastBanner(
                         event = activeStreakUnlockedBanner,
                         onClick = {
                             activeStreakUnlockedBanner = null
                             showDailyStreakDialog = true
+                        }
+                    )
+
+                    AutoSaveBentoPopup(
+                        event = autoSavePopupEvent,
+                        onDismiss = { autoSavePopupEvent = null },
+                        onResumeFile = { savedFile ->
+                            autoSavePopupEvent = null
+                            viewModel.openFile(
+                                FileNode(
+                                    uri = savedFile.uri,
+                                    name = savedFile.name,
+                                    isDirectory = false
+                                )
+                            )
                         }
                     )
                 }
