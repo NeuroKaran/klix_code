@@ -7,7 +7,12 @@ import io.sentry.android.core.SentryAndroid
 class KlixApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        com.clerk.api.Clerk.initialize(this, publishableKey = getString(com.klix.code.R.string.clerk_publishable_key))
+        val proxyUrl = getString(com.klix.code.R.string.clerk_proxy_url).ifBlank { null }
+        com.clerk.api.Clerk.initialize(
+            context = this,
+            publishableKey = getString(com.klix.code.R.string.clerk_publishable_key),
+            options = com.clerk.api.ClerkConfigurationOptions(proxyUrl = proxyUrl)
+        )
         instance = this
 
         // Initialize Sentry with performance & lag/jitter frame metrics and ANR detection

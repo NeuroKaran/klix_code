@@ -2,6 +2,16 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": true,
   "trailingSlash": false,
+  "rewrites": [
+    {
+      "source": "/__clerk",
+      "destination": "/api/clerk"
+    },
+    {
+      "source": "/__clerk/:path*",
+      "destination": "/api/clerk?__clerk_path=:path*"
+    }
+  ],
   "redirects": [
     {
       "source": "/klix-code-v0.1.0.apk",

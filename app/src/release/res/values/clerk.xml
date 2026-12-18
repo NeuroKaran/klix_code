@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Production Clerk publishable key and proxy URL for release builds -->
+    <string name="clerk_publishable_key" translatable="false">pk_live_Y2xlcmsua2xpeGNvZGUudmVyY2VsLmFwcCQ</string>
+    <string name="clerk_proxy_url" translatable="false">https://klixcode.vercel.app/__clerk</string>
+</resources>
+
