@@ -1,9 +1,9 @@
 {
-  "versionCode": 30,
-  "versionName": "0.6.5",
+  "versionCode": 31,
+  "versionName": "0.6.6",
   "minSupportedVersionCode": 1,
-  "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.5.apk",
-  "releaseNotes": "• Multimodal AI Chat Uploads: Attach photos, videos, and files directly in the AI chat composer\n• Unified 12-State Streak Widget & Auto-Claim: Redesigned 2x2 Glance home-screen widget and single-focus daily streak auto-claim prompt\n• Media-Routed SFX & UI Polish: Boosted audio routed to media stream, redesigned Update Available screen, and overlay touch-through fixes",
-  "releaseDate": "2026-12-09",
+  "apkUrl": "https://klixcode.vercel.app/klix-code-v0.6.6.apk",
+  "releaseNotes": "• Clerk OAuth Auth & Production Proxy: Custom Google and GitHub sign-in powered by Clerk with production proxy routing and warm UI polish\n• Adaptive Layouts & Editor Auto-Save: Landscape and tablet support across screens, warm cream light theme, editor auto-save on leave, and Settings update checker\n• Faster Agent Harness & Daily Challenges: Overhauled routing, caching, and loop guards, daily folder auto-refresh with 30 beginner challenges, Block Memory 1-minute sprint, and gamified re-engagement notifications",
+  "releaseDate": "2026-12-18",
   "forceUpdate": false
 }

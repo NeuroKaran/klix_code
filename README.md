@@ -20,7 +20,7 @@
 
   <p align="center">
     <a href="https://klixcode.vercel.app/"><b>🌐 Official Website</b></a> •
-    <a href="https://klixcode.vercel.app/klix-code-v0.6.5.apk"><b>📦 Download APK (v0.6.5)</b></a> •
+    <a href="https://klixcode.vercel.app/klix-code-v0.6.6.apk"><b>📦 Download APK (v0.6.6)</b></a> •
     <a href="#-architecture"><b>🏗️ Architecture</b></a> •
     <a href="#-features"><b>✨ Features</b></a> •
     <a href="#-getting-started"><b>🚀 Quick Start</b></a>
@@ -204,8 +204,8 @@ Klix Code provides a unified tool interface across all supported LLM providers:
 
 ### 1. Download & Install
 Grab the latest release APK directly from our releases or website:
-- **Direct APK:** [Download Klix Code v0.6.5](https://klixcode.vercel.app/klix-code-v0.6.5.apk) (`33.0 MB`, ARM64)
-- **SHA-256:** `6dadcb079884a8d46d3c52f944319787701239cdeb2ba981a92b45ef78e6b7ed`
+- **Direct APK:** [Download Klix Code v0.6.6](https://klixcode.vercel.app/klix-code-v0.6.6.apk) (`37.5 MB`, ARM64)
+- **SHA-256:** `594d6492f33bb3fb4e51523e80f7529bda278f3afacf23fca4ddcdaa9578f717`
 - **Official Web:** [https://klixcode.vercel.app](https://klixcode.vercel.app/)
 
 > *Minimum Requirement:* Android 8.0 (API 26) or higher. Recommended: 4GB+ RAM.
