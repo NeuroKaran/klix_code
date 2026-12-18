@@ -2165,6 +2165,11 @@ class MainActivity : ComponentActivity() {
                         onReplayOnboarding = {
                             isOnboardingCompleted = false
                         },
+                        updateState = updateState,
+                        currentVersionName = updateViewModel.currentVersionName,
+                        onCheckForUpdates = {
+                            updateViewModel.checkForUpdates(applicationContext, isManual = true)
+                        },
                         userName = userName,
                         userBio = userBio,
                         preferredLanguage = preferredLanguage,

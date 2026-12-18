@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.klix.code.BuildConfig
 import com.klix.code.R
 import com.klix.code.data.agent.model.DiscoveredModel
 import com.klix.code.data.agent.model.ModelDiscoveryRepository
@@ -110,6 +111,7 @@ import com.klix.code.data.auth.KlixAuthUserSnapshot
 import com.klix.code.data.sandbox.SandboxManager
 import com.klix.code.data.sandbox.SandboxStatus
 import com.klix.code.ui.viewmodel.ArenaUiState
+import com.klix.code.ui.viewmodel.UpdateUIState
 import com.klix.code.ui.components.KlixFullScreenDialog
 import com.klix.code.ui.components.KlixPeekingMascotScaffold
 import com.klix.code.ui.components.KlixPrimaryPillButton
@@ -165,6 +167,9 @@ fun AgentSettingsDialog(
     sandboxManager: SandboxManager? = null,
     onRunCommandInTerminal: ((String) -> Unit)? = null,
     onReplayOnboarding: (() -> Unit)? = null,
+    updateState: UpdateUIState = UpdateUIState.Idle,
+    currentVersionName: String = BuildConfig.VERSION_NAME,
+    onCheckForUpdates: (() -> Unit)? = null,
     userName: String = "",
     userBio: String = "",
     preferredLanguage: String = "Python",
@@ -342,6 +347,14 @@ fun AgentSettingsDialog(
                                     replay()
                                 }
                             },
+                            updateState = updateState,
+                            currentVersionName = currentVersionName,
+                            onCheckForUpdates = onCheckForUpdates?.let { checkUpdates ->
+                                {
+                                    feedback.softTap()
+                                    checkUpdates()
+                                }
+                            },
                             onApplyAndClose = {
                                 feedback.success()
                                 saveCurrentSettings()
@@ -492,6 +505,9 @@ private fun SettingsHubPanel(
     onOpenLocalSandbox: () -> Unit,
     onOpenSoundHaptics: () -> Unit,
     onReplayOnboarding: (() -> Unit)?,
+    updateState: UpdateUIState,
+    currentVersionName: String,
+    onCheckForUpdates: (() -> Unit)?,
     onApplyAndClose: () -> Unit,
     isDark: Boolean
 ) {
@@ -695,6 +711,57 @@ private fun SettingsHubPanel(
                 }
             }
 
+            val updateTile: (@Composable (Modifier) -> Unit)? = onCheckForUpdates?.let { checkUpdates ->
+                { mod ->
+                    val isChecking = updateState is UpdateUIState.Checking
+                    val updateSubtitle = when (updateState) {
+                        is UpdateUIState.Checking -> "Checking v$currentVersionName..."
+                        is UpdateUIState.Available -> "Update v${updateState.updateInfo.latestVersionName} available"
+                        is UpdateUIState.UpToDate -> "Up to date • v$currentVersionName"
+                        is UpdateUIState.Error -> "Check failed • Tap to retry"
+                        is UpdateUIState.Idle -> "Version $currentVersionName"
+                    }
+                    val updateBadge = when (updateState) {
+                        is UpdateUIState.Checking -> "Checking"
+                        is UpdateUIState.Available -> "Update"
+                        is UpdateUIState.UpToDate -> "Latest"
+                        is UpdateUIState.Error -> "Retry"
+                        is UpdateUIState.Idle -> null
+                    }
+                    val isPositiveBadge = updateState is UpdateUIState.Available || updateState is UpdateUIState.UpToDate
+
+                    SettingsBentoTile(
+                        title = "Check for Updates",
+                        subtitle = updateSubtitle,
+                        badgeText = updateBadge,
+                        badgeIsPositive = isPositiveBadge,
+                        iconContainerColor = if (isDark) Color(0xFF1E293B) else Color(0xFFE0F2FE),
+                        leadingIcon = {
+                            if (isChecking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    tint = if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        },
+                        onClick = {
+                            if (!isChecking) {
+                                checkUpdates()
+                            }
+                        },
+                        modifier = mod
+                    )
+                }
+            }
+
             if (useTwoColumns) {
                 val tiles = buildList<@Composable (Modifier) -> Unit> {
                     add(profileTile)
@@ -702,6 +769,7 @@ private fun SettingsHubPanel(
                     sandboxTile?.let { add(it) }
                     add(appearanceTile)
                     add(soundTile)
+                    updateTile?.let { add(it) }
                     onboardingTile?.let { add(it) }
                 }
                 tiles.chunked(2).forEach { pair ->
@@ -723,6 +791,7 @@ private fun SettingsHubPanel(
                 sandboxTile?.invoke(Modifier.fillMaxWidth())
                 appearanceTile(Modifier.fillMaxWidth())
                 soundTile(Modifier.fillMaxWidth())
+                updateTile?.invoke(Modifier.fillMaxWidth())
                 onboardingTile?.invoke(Modifier.fillMaxWidth())
             }
         }
