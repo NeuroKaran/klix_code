@@ -64,6 +64,7 @@ class AgentViewModel @JvmOverloads constructor(
     val pendingQuestion: StateFlow<PendingQuestion?> = harness.pendingQuestion
     val totalPromptTokens: StateFlow<Int> = harness.totalPromptTokens
     val totalCompletionTokens: StateFlow<Int> = harness.totalCompletionTokens
+    val totalCachedTokens: StateFlow<Int> = harness.totalCachedTokens
     val availableModels: StateFlow<List<DiscoveredModel>> = harness.availableModels
     val isFetchingModels: StateFlow<Boolean> = harness.isFetchingModels
 
@@ -350,6 +351,7 @@ class AgentViewModel @JvmOverloads constructor(
 
     fun updateWorkspaceFiles(files: List<TaggedFileItem>) {
         _availableWorkspaceFiles.value = files
+        harness.updateWorkspaceFiles(files)
     }
 
     fun syncHarnessConfig() {

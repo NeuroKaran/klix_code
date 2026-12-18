@@ -25,7 +25,16 @@ class OpenAIAdapter(
     internal fun buildRequestPayload(request: ProviderTurnRequest): JSONObject {
         val root = JSONObject()
         root.put("model", request.model)
-        root.put("temperature", request.temperature.toDouble())
+        val modelLower = request.model.lowercase()
+        val isFixedTempReasoning = modelLower.startsWith("o1") ||
+            modelLower.startsWith("o3") ||
+            modelLower.startsWith("o4") ||
+            modelLower.contains("/o1") ||
+            modelLower.contains("/o3") ||
+            modelLower.contains("/o4")
+        if (!isFixedTempReasoning) {
+            root.put("temperature", request.temperature.toDouble())
+        }
 
         // Messages
         val messagesArray = JSONArray()
@@ -39,40 +48,48 @@ class OpenAIAdapter(
         }
 
         for (msg in request.messages) {
-            val msgObj = JSONObject()
             val role = if (msg.role == MessageRole.USER) "user" else "assistant"
-            msgObj.put("role", role)
-
-            if (msg.role == MessageRole.USER && msg.attachments.isNotEmpty()) {
-                val contentArray = JSONArray()
-                if (msg.content.isNotBlank()) {
-                    contentArray.put(JSONObject().put("type", "text").put("text", msg.content))
-                }
-                for (att in msg.attachments) {
-                    appendAttachmentParts(att, contentArray)
-                }
-                msgObj.put("content", if (contentArray.length() > 0) contentArray else JSONObject.NULL)
-            } else {
-                msgObj.put("content", msg.content.ifEmpty { JSONObject.NULL })
+            val hasUserMultimodal = msg.role == MessageRole.USER && msg.attachments.isNotEmpty()
+            val shouldEmitPrimaryMsg = when (msg.role) {
+                MessageRole.USER -> msg.content.isNotBlank() || hasUserMultimodal || msg.toolResults.isEmpty()
+                MessageRole.ASSISTANT -> msg.content.isNotBlank() || msg.toolCalls.isNotEmpty() || msg.toolResults.isEmpty()
             }
 
-            if (msg.toolCalls.isNotEmpty()) {
-                val toolCallsArr = JSONArray()
-                for (tc in msg.toolCalls) {
-                    val tcObj = JSONObject()
-                    tcObj.put("id", tc.id)
-                    tcObj.put("type", "function")
-                    val fnObj = JSONObject()
-                    fnObj.put("name", tc.name)
-                    fnObj.put("arguments", tc.rawArguments)
-                    tcObj.put("function", fnObj)
-                    toolCallsArr.put(tcObj)
-                }
-                msgObj.put("tool_calls", toolCallsArr)
-            }
-            messagesArray.put(msgObj)
+            if (shouldEmitPrimaryMsg) {
+                val msgObj = JSONObject()
+                msgObj.put("role", role)
 
-            // If there are tool results following, add tool messages
+                if (hasUserMultimodal) {
+                    val contentArray = JSONArray()
+                    if (msg.content.isNotBlank()) {
+                        contentArray.put(JSONObject().put("type", "text").put("text", msg.content))
+                    }
+                    for (att in msg.attachments) {
+                        appendAttachmentParts(att, contentArray)
+                    }
+                    msgObj.put("content", if (contentArray.length() > 0) contentArray else JSONObject.NULL)
+                } else {
+                    msgObj.put("content", msg.content.ifEmpty { JSONObject.NULL })
+                }
+
+                if (msg.toolCalls.isNotEmpty()) {
+                    val toolCallsArr = JSONArray()
+                    for (tc in msg.toolCalls) {
+                        val tcObj = JSONObject()
+                        tcObj.put("id", tc.id)
+                        tcObj.put("type", "function")
+                        val fnObj = JSONObject()
+                        fnObj.put("name", tc.name)
+                        fnObj.put("arguments", tc.rawArguments)
+                        tcObj.put("function", fnObj)
+                        toolCallsArr.put(tcObj)
+                    }
+                    msgObj.put("tool_calls", toolCallsArr)
+                }
+                messagesArray.put(msgObj)
+            }
+
+            // Tool results follow immediately without an empty user message wrapper
             for (result in msg.toolResults) {
                 val toolResultObj = JSONObject()
                 toolResultObj.put("role", "tool")
@@ -98,6 +115,9 @@ class OpenAIAdapter(
                 toolsArray.put(tObj)
             }
             root.put("tools", toolsArray)
+            if (request.toolMode == ToolMode.NONE) {
+                root.put("tool_choice", "none")
+            }
         }
         return root
     }
@@ -231,6 +251,8 @@ class OpenAIAdapter(
             val usage = respJson.optJSONObject("usage")
             val promptTokens = usage?.optInt("prompt_tokens", 0) ?: 0
             val completionTokens = usage?.optInt("completion_tokens", 0) ?: 0
+            val cachedPromptTokens = usage?.optJSONObject("prompt_tokens_details")?.optInt("cached_tokens", 0) ?: 0
+            val thinkingTokens = usage?.optJSONObject("completion_tokens_details")?.optInt("reasoning_tokens", 0) ?: 0
 
             ProviderTurnResponse(
                 textResponse = textContent,
@@ -238,6 +260,8 @@ class OpenAIAdapter(
                 toolCalls = toolCalls,
                 promptTokens = promptTokens,
                 completionTokens = completionTokens,
+                cachedPromptTokens = cachedPromptTokens,
+                thinkingTokens = thinkingTokens,
                 rawJson = responseBody
             )
         }

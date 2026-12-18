@@ -106,6 +106,9 @@ data class ChatSession(
             if (msg.thought != null) {
                 obj.put("thought", msg.thought)
             }
+            if (msg.thoughtSignature != null) {
+                obj.put("thoughtSignature", msg.thoughtSignature)
+            }
             obj.put("timestamp", msg.timestamp)
             if (msg.command != null) {
                 obj.put("command", msg.command)
@@ -176,6 +179,7 @@ data class ChatSession(
             }
             val content = obj.optString("content", "")
             val thought = if (obj.has("thought")) obj.optString("thought") else null
+            val thoughtSignature = if (obj.has("thoughtSignature") && !obj.isNull("thoughtSignature")) obj.optString("thoughtSignature") else null
             val timestamp = obj.optLong("timestamp", System.currentTimeMillis())
             val command = if (obj.has("command")) obj.optString("command") else null
 
@@ -265,6 +269,7 @@ data class ChatSession(
                 role = role,
                 content = content,
                 thought = thought,
+                thoughtSignature = thoughtSignature,
                 toolCalls = toolCalls,
                 toolResults = toolResults,
                 timestamp = timestamp,

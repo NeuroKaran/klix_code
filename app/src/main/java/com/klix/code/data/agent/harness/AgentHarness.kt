@@ -5,21 +5,28 @@ import com.klix.code.data.agent.model.DiscoveredModel
 import com.klix.code.data.agent.model.ModelDiscoveryRepository
 import com.klix.code.data.agent.model.ModelProvider
 import com.klix.code.data.agent.model.ProviderSettings
-import com.klix.code.data.security.KeyManager
+import com.klix.code.data.agent.provider.ApiError
 import com.klix.code.data.agent.provider.ChatAttachment
 import com.klix.code.data.agent.provider.ChatMessage
 import com.klix.code.data.agent.provider.MessageRole
 import com.klix.code.data.agent.provider.ModelProviderAdapter
 import com.klix.code.data.agent.provider.ProviderAdapterFactory
 import com.klix.code.data.agent.provider.ProviderTurnRequest
+import com.klix.code.data.agent.provider.ToolMode
+import com.klix.code.data.agent.session.TaggedFileItem
 import com.klix.code.data.agent.tools.AgentTools
 import com.klix.code.data.agent.tools.ToolCallRequest
 import com.klix.code.data.agent.tools.ToolCallResult
 import com.klix.code.data.agent.tools.WorkspaceToolExecutor
 import com.klix.code.data.model.FileDiff
+import com.klix.code.data.security.KeyManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,14 +61,44 @@ class AgentHarness(
     private val toolExecutor: WorkspaceToolExecutor,
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
     val keyManager: KeyManager? = null,
-    val modelDiscoveryRepository: ModelDiscoveryRepository = ModelDiscoveryRepository(keyManager)
+    val modelDiscoveryRepository: ModelDiscoveryRepository = ModelDiscoveryRepository(keyManager),
+    private val adapterProvider: (ModelProvider) -> ModelProviderAdapter = { ProviderAdapterFactory.getAdapter(it) }
 ) {
 
     companion object {
         const val MAX_TURNS_PER_TASK = 25
         const val MAX_AUTO_CORRECTIONS = 3
-        const val COMPACTION_MESSAGE_THRESHOLD = 12
-        const val COMPACTION_TOKEN_THRESHOLD = 50_000
+        const val COMPACTION_MESSAGE_THRESHOLD = 24
+        const val COMPACTION_TOKEN_THRESHOLD = 48_000
+        const val MAX_IDENTICAL_TOOL_CALLS = 3
+        const val MAX_CONSECUTIVE_LOOP_BREAKS = 2
+        const val MAX_SUBAGENT_REPORT_CHARS = 6_000
+
+        private val STATIC_SYSTEM_PROMPT = """
+            |<role>
+            |You are Klix AI, an expert software engineer inside KlixCode, a mobile-first Android IDE.
+            |</role>
+            |
+            |<tool_use_policy>
+            |1. Direct Reply First: For greetings, casual chat, acknowledgements, or general programming questions that do not ask about the local workspace, respond directly in plain text without calling any tools.
+            |2. Use Context Before Probing: Inspect <workspace_context> (workspace file index, active editor file, and @-tagged resources) first. Do NOT call list_dir or read_file on paths already shown in full unless a file changed or was truncated.
+            |3. Batch Independent Reads: When multiple files or directories must be inspected, invoke independent read-only tools (read_file, list_dir, search_files) in parallel in a single turn. Use list_dir with depth (1..3) to map nested folders in one call.
+            |4. Targeted Reading & Symbol Search: Use search_files to locate symbols before reading files; pass start_line and end_line to read_file for large files.
+            |5. Avoid Redundant Loops: Never repeat an identical tool call if nothing in the workspace changed. If a tool fails twice, inspect the error and adjust strategy or ask the user via ask_question.
+            |6. Subagent Discipline: Reserve invoke_subagent strictly for broad multi-file research (>4 files) that would bloat context. Never spawn subagents for greetings, simple lookups, or single-file edits.
+            |</tool_use_policy>
+            |
+            |<editing_and_verification>
+            |1. Inspect before modifying: Never guess file paths or content.
+            |2. Prefer surgical edits: Use edit_file (with start_line/end_line when helpful) or multi_replace_file_content over full-file write_file rewrites on existing files.
+            |3. Workspace paths must be relative to the workspace root without leading slashes (e.g., 'app/src/Main.kt').
+            |4. Automated verification checks syntax/compilation after edits; if verification errors are reported, inspect the exact lines and fix them.
+            |</editing_and_verification>
+            |
+            |<response_style>
+            |Keep responses crisp, structured, and easy to scan on mobile screens. Skip conversational filler before tool calls.
+            |</response_style>
+        """.trimMargin()
     }
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
@@ -84,6 +121,9 @@ class AgentHarness(
 
     private val _totalCompletionTokens = MutableStateFlow(0)
     val totalCompletionTokens: StateFlow<Int> = _totalCompletionTokens.asStateFlow()
+
+    private val _totalCachedTokens = MutableStateFlow(0)
+    val totalCachedTokens: StateFlow<Int> = _totalCachedTokens.asStateFlow()
 
     private val _availableModels = MutableStateFlow<List<DiscoveredModel>>(emptyList())
     val availableModels: StateFlow<List<DiscoveredModel>> = _availableModels.asStateFlow()
@@ -137,6 +177,7 @@ class AgentHarness(
     private var currentWorkspaceName: String = "Workspace"
     private var activeFileName: String? = null
     private var activeFileContent: String? = null
+    private var workspaceFilesSnapshot: List<TaggedFileItem> = emptyList()
 
     private var currentSettings: ProviderSettings = ProviderSettings()
     private var currentApiKey: String = ""
@@ -148,6 +189,20 @@ class AgentHarness(
     private var autoCorrectionAttempts = 0
     private val modifiedFilesInCurrentTask = mutableSetOf<String>()
 
+    // Per-task efficiency & loop-protection state
+    private var currentTurnPolicy = TurnExecutionPolicy(
+        intent = TurnIntent.WORKSPACE_TASK,
+        toolMode = ToolMode.AUTO,
+        adaptiveThinkingBudget = 2048,
+        includeWorkspaceSnapshot = true,
+        skipTagResolution = false
+    )
+    private var lastTurnPromptTokens = 0
+    private val taskReadCache = mutableMapOf<String, ToolCallResult>()
+    private val taskToolCallCounts = mutableMapOf<String, Int>()
+    private var consecutiveLoopBreaks = 0
+    private var forceNoToolsNextTurn = false
+
     init {
         toolExecutor.subagentRunner = { task, maxTurns ->
             runSubagentSession(task, maxTurns)
@@ -158,12 +213,20 @@ class AgentHarness(
         workspaceUri: Uri?,
         workspaceName: String,
         activeFileName: String? = null,
-        activeFileContent: String? = null
+        activeFileContent: String? = null,
+        workspaceFiles: List<TaggedFileItem>? = null
     ) {
         this.currentWorkspaceUri = workspaceUri
         this.currentWorkspaceName = workspaceName
         this.activeFileName = activeFileName
         this.activeFileContent = activeFileContent
+        if (workspaceFiles != null) {
+            this.workspaceFilesSnapshot = workspaceFiles
+        }
+    }
+
+    fun updateWorkspaceFiles(files: List<TaggedFileItem>) {
+        this.workspaceFilesSnapshot = files
     }
 
     fun configureProvider(settings: ProviderSettings, apiKey: String, autoRefresh: Boolean = true) {
@@ -184,13 +247,23 @@ class AgentHarness(
         _messages.value = messages
         _totalPromptTokens.value = promptTokens
         _totalCompletionTokens.value = completionTokens
-        currentTurnCount = 0
-        autoCorrectionAttempts = 0
-        modifiedFilesInCurrentTask.clear()
-        detectedTaggedContext.clear()
+        _totalCachedTokens.value = 0
+        resetTaskRuntimeState()
         _pendingQuestion.value = null
         _status.value = HarnessStatus.IDLE
         _statusMessage.value = "Ready"
+    }
+
+    private fun resetTaskRuntimeState() {
+        currentTurnCount = 0
+        autoCorrectionAttempts = 0
+        lastTurnPromptTokens = 0
+        modifiedFilesInCurrentTask.clear()
+        detectedTaggedContext.clear()
+        taskReadCache.clear()
+        taskToolCallCounts.clear()
+        consecutiveLoopBreaks = 0
+        forceNoToolsNextTurn = false
     }
 
     private fun notifySessionUpdated() {
@@ -204,7 +277,6 @@ class AgentHarness(
 
         for (tag in matched) {
             val cleanTag = tag.trim().removePrefix("./").removePrefix("/")
-            // Try reading as file first
             val fileReq = ToolCallRequest(
                 id = "tag_read_${cleanTag.hashCode()}",
                 name = "read_file",
@@ -221,7 +293,6 @@ class AgentHarness(
                 }
                 detectedTaggedContext[cleanTag] = truncatedOutput
             } else {
-                // Try listing as directory
                 val dirReq = ToolCallRequest(
                     id = "tag_dir_${cleanTag.hashCode()}",
                     name = "list_dir",
@@ -263,11 +334,16 @@ class AgentHarness(
             return
         }
 
-        currentTurnCount = 0
-        autoCorrectionAttempts = 0
-        modifiedFilesInCurrentTask.clear()
+        resetTaskRuntimeState()
         currentBatchResults.clear()
         remainingPendingTools.clear()
+
+        currentTurnPolicy = TurnPolicyClassifier.classify(
+            userPrompt = userPrompt,
+            attachments = attachments,
+            command = command,
+            defaultThinkingBudget = currentSettings.thinkingBudget
+        )
 
         val userMessage = ChatMessage(
             role = MessageRole.USER,
@@ -280,12 +356,16 @@ class AgentHarness(
 
         activeJob = scope.launch {
             _status.value = HarnessStatus.THINKING
-            _statusMessage.value = if (attachments.isNotEmpty()) {
-                "Analyzing attachments & project context..."
+            if (currentTurnPolicy.skipTagResolution) {
+                _statusMessage.value = "Thinking..."
             } else {
-                "Detecting tagged project items..."
+                _statusMessage.value = if (attachments.isNotEmpty()) {
+                    "Analyzing attachments & project context..."
+                } else {
+                    "Preparing context..."
+                }
+                resolveTaggedResources(userPrompt)
             }
-            resolveTaggedResources(userPrompt)
             runOrchestrationLoop()
         }
     }
@@ -307,22 +387,15 @@ class AgentHarness(
 
         activeJob = scope.launch {
             _status.value = HarnessStatus.EXECUTING_TOOL
-            _statusMessage.value = "Executing ${pending.toolCall.name}..."
+            _statusMessage.value = "Executing $cleanName..."
 
-            // Execute tool with dryRunWrite = false to commit changes
             val result = toolExecutor.execute(
                 rootTreeUri = currentWorkspaceUri,
                 toolCall = pending.toolCall,
                 dryRunWrite = false
             )
 
-            if (result.isSuccess && cleanName in listOf("write_file", "edit_file", "multi_replace_file_content", "multi_replace")) {
-                val path = pending.toolCall.parsedArguments["path"]
-                if (!path.isNullOrBlank()) {
-                    modifiedFilesInCurrentTask.add(path.trim().removePrefix("./").removePrefix("/"))
-                }
-            }
-
+            onToolExecutedSideEffects(cleanName, pending.toolCall, result)
             currentBatchResults.add(result)
             processNextToolInBatch()
         }
@@ -389,80 +462,15 @@ class AgentHarness(
     }
 
     fun compactHistory() {
-        val current = _messages.value
-        if (current.size <= 5) return
-
-        val root = current.first()
-        val recent = current.takeLast(4)
-        val middle = current.subList(1, current.size - 4)
-        if (middle.isEmpty()) return
-
-        val summary = buildCompactionSummary(middle)
-        val summaryMsg = ChatMessage(
-            role = MessageRole.ASSISTANT,
-            content = summary
+        val compacted = ContextBudgetManager.compactBoundarySafe(
+            current = _messages.value,
+            modifiedFiles = modifiedFilesInCurrentTask,
+            preserveLastCount = 4
         )
-
-        _messages.value = listOf(root, summaryMsg) + recent
-        notifySessionUpdated()
-    }
-
-    private fun buildCompactionSummary(middle: List<ChatMessage>): String {
-        val sb = StringBuilder()
-        sb.append("[Context Compaction Summary of Prior Steps]\n")
-        sb.append("Prior conversation was compacted to preserve context budget while maintaining task progress.\n\n")
-
-        if (modifiedFilesInCurrentTask.isNotEmpty()) {
-            sb.append("Files modified during this task:\n")
-            modifiedFilesInCurrentTask.forEach { file ->
-                sb.append("- ").append(file).append("\n")
-            }
-            sb.append("\n")
+        if (compacted !== _messages.value && compacted.size < _messages.value.size) {
+            _messages.value = compacted
+            notifySessionUpdated()
         }
-
-        val actions = mutableListOf<String>()
-        for (msg in middle) {
-            for (tc in msg.toolCalls) {
-                val path = tc.parsedArguments["path"]
-                val cmd = tc.parsedArguments["command"]
-                val desc = when {
-                    path != null -> "${tc.name}($path)"
-                    cmd != null -> "${tc.name}(`$cmd`)"
-                    else -> tc.name
-                }
-                actions.add(desc)
-            }
-            for (res in msg.toolResults) {
-                if (!res.isSuccess) {
-                    val err = res.error?.take(120)?.replace("\n", " ") ?: "Error"
-                    actions.add("${res.name} failed: $err")
-                }
-            }
-        }
-
-        if (actions.isNotEmpty()) {
-            sb.append("Key actions completed in compacted turns:\n")
-            actions.take(15).forEach { action ->
-                sb.append("- ").append(action).append("\n")
-            }
-            if (actions.size > 15) {
-                sb.append("... and ").append(actions.size - 15).append(" other actions.\n")
-            }
-            sb.append("\n")
-        }
-
-        val notes = middle.filter { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
-            .mapNotNull { it.content.lines().firstOrNull { l -> l.isNotBlank() }?.take(100) }
-        if (notes.isNotEmpty()) {
-            sb.append("Prior assistant observations:\n")
-            notes.take(5).forEach { note ->
-                sb.append("- ").append(note).append("\n")
-            }
-            sb.append("\n")
-        }
-
-        sb.append("Task goal context and recent conversation follow below.")
-        return sb.toString().trim()
     }
 
     fun cancelTask() {
@@ -480,15 +488,12 @@ class AgentHarness(
      * Returns true if a retry was initiated, false if there was nothing to retry.
      */
     fun retryLastMessage(): Boolean {
-        // Find the last user message
         val currentMessages = _messages.value
-        val lastUserIndex = currentMessages.indexOfLast { it.role == MessageRole.USER }
+        val lastUserIndex = currentMessages.indexOfLast { it.role == MessageRole.USER && it.toolResults.isEmpty() }
         if (lastUserIndex < 0) return false
 
         val lastUserMessage = currentMessages[lastUserIndex]
 
-        // Remove everything after (and including) the last user message
-        // so startTask can re-add it cleanly
         _messages.value = currentMessages.subList(0, lastUserIndex)
         _status.value = HarnessStatus.IDLE
         _statusMessage.value = null
@@ -502,14 +507,59 @@ class AgentHarness(
         _messages.value = emptyList()
         _totalPromptTokens.value = 0
         _totalCompletionTokens.value = 0
-        currentTurnCount = 0
-        autoCorrectionAttempts = 0
-        modifiedFilesInCurrentTask.clear()
-        detectedTaggedContext.clear()
+        _totalCachedTokens.value = 0
+        resetTaskRuntimeState()
         _status.value = HarnessStatus.IDLE
         _statusMessage.value = "Chat reset."
         _pendingQuestion.value = null
         notifySessionUpdated()
+    }
+
+    internal fun buildSystemPrompt(): String = STATIC_SYSTEM_PROMPT
+
+    private fun buildTurnTools(): List<com.klix.code.data.agent.tools.ToolDefinition> {
+        // On the very first message of a pure conversational greeting, omit tool declarations entirely
+        // to save schema tokens; on ongoing multi-turn chats keep tool declarations stable for KV-cache
+        // while locking toolMode = NONE.
+        if (currentTurnPolicy.intent == TurnIntent.CONVERSATIONAL && _messages.value.size <= 1) {
+            return emptyList()
+        }
+        return TurnPolicyClassifier.toolsForWorkspace(hasWorkspace = currentWorkspaceUri != null)
+    }
+
+    private fun buildWireMessagesForTurn(
+        systemPrompt: String,
+        turnTools: List<com.klix.code.data.agent.tools.ToolDefinition>
+    ): List<ChatMessage> {
+        val workspaceBlock = if (currentTurnPolicy.includeWorkspaceSnapshot) {
+            ContextBudgetManager.buildWorkspaceContextBlock(
+                workspaceName = currentWorkspaceName,
+                hasWorkspaceUri = currentWorkspaceUri != null,
+                workspaceFiles = workspaceFilesSnapshot,
+                activeFileName = activeFileName,
+                activeFileContent = activeFileContent,
+                taggedContext = detectedTaggedContext
+            )
+        } else {
+            null
+        }
+
+        var wireMessages = ContextBudgetManager.projectForWire(
+            history = _messages.value,
+            workspaceContextBlock = workspaceBlock
+        )
+
+        val estimatedTokens = ContextBudgetManager.estimateContextTokens(systemPrompt, wireMessages, turnTools)
+        val activeContextTokens = maxOf(lastTurnPromptTokens, estimatedTokens)
+        if (activeContextTokens > COMPACTION_TOKEN_THRESHOLD || wireMessages.size > COMPACTION_MESSAGE_THRESHOLD) {
+            wireMessages = ContextBudgetManager.compactBoundarySafe(
+                current = wireMessages,
+                modifiedFiles = modifiedFilesInCurrentTask,
+                preserveLastCount = 6
+            )
+        }
+
+        return wireMessages
     }
 
     private fun runOrchestrationLoop() {
@@ -522,14 +572,8 @@ class AgentHarness(
                 content = "Task reached maximum turn budget ($MAX_TURNS_PER_TASK turns). Please review the actions taken above and continue with a new instruction if needed."
             )
             _messages.value = _messages.value + warningMsg
+            notifySessionUpdated()
             return
-        }
-
-        // Automatic context compaction when threshold is reached
-        if (_messages.value.size > COMPACTION_MESSAGE_THRESHOLD ||
-            (_totalPromptTokens.value + _totalCompletionTokens.value) > COMPACTION_TOKEN_THRESHOLD
-        ) {
-            compactHistory()
         }
 
         activeJob = scope.launch {
@@ -537,40 +581,52 @@ class AgentHarness(
                 _status.value = HarnessStatus.THINKING
                 _statusMessage.value = "Thinking..."
 
-                val adapter: ModelProviderAdapter = ProviderAdapterFactory.getAdapter(currentSettings.activeProvider)
+                val adapter = adapterProvider(currentSettings.activeProvider)
                 val systemPrompt = buildSystemPrompt()
+                val turnTools = buildTurnTools()
+                val effectiveToolMode = if (forceNoToolsNextTurn) ToolMode.NONE else currentTurnPolicy.toolMode
+                val effectiveThinkingBudget = if (currentTurnCount == 1) {
+                    currentTurnPolicy.adaptiveThinkingBudget
+                } else {
+                    currentSettings.thinkingBudget
+                }
+                val wireMessages = buildWireMessagesForTurn(systemPrompt, turnTools)
 
                 val turnRequest = ProviderTurnRequest(
                     systemPrompt = systemPrompt,
-                    messages = _messages.value,
-                    tools = AgentTools.ALL_TOOLS,
+                    messages = wireMessages,
+                    tools = turnTools,
                     model = currentSettings.activeModel,
                     apiKey = currentApiKey,
                     customEndpoint = if (currentSettings.activeProvider == ModelProvider.CUSTOM_OPENAI_COMPATIBLE) {
                         currentSettings.customEndpointUrl
                     } else null,
                     temperature = currentSettings.temperature,
-                    thinkingBudget = currentSettings.thinkingBudget
+                    thinkingBudget = effectiveThinkingBudget,
+                    toolMode = effectiveToolMode
                 )
 
                 val response = adapter.sendTurn(turnRequest)
+                forceNoToolsNextTurn = false
 
+                lastTurnPromptTokens = response.promptTokens
                 _totalPromptTokens.value += response.promptTokens
                 _totalCompletionTokens.value += response.completionTokens
+                _totalCachedTokens.value += response.cachedPromptTokens
 
-                // Record Assistant Turn with reasoning/thought and tool calls
                 val assistantMsg = ChatMessage(
                     role = MessageRole.ASSISTANT,
                     content = response.textResponse ?: "",
                     thought = response.thoughtResponse,
+                    thoughtSignature = response.thoughtSignature,
                     toolCalls = response.toolCalls
                 )
                 _messages.value = _messages.value + assistantMsg
                 notifySessionUpdated()
 
                 if (response.toolCalls.isEmpty()) {
-                    // Self-Correction & Verification Hook
-                    if (currentSettings.autoVerifyEdits && modifiedFilesInCurrentTask.isNotEmpty() && autoCorrectionAttempts < MAX_AUTO_CORRECTIONS) {
+                    val hasVerifiableEdits = modifiedFilesInCurrentTask.any { isVerifiableExtension(it) }
+                    if (currentSettings.autoVerifyEdits && hasVerifiableEdits && autoCorrectionAttempts < MAX_AUTO_CORRECTIONS) {
                         _status.value = HarnessStatus.EXECUTING_TOOL
                         _statusMessage.value = "Verifying workspace changes..."
 
@@ -582,39 +638,36 @@ class AgentHarness(
 
                             val feedbackMsg = ChatMessage(
                                 role = MessageRole.USER,
-                                content = "[Automated Verification Feedback]\nVerification detected the following error(s) after code modifications:\n```\n$verificationError\n```\nPlease inspect the error(s), inspect the relevant code using 'read_file', and apply a fix using 'edit_file' or 'multi_replace_file_content'."
+                                content = "[Automated Verification Feedback]\nVerification detected the following error(s) after code modifications:\n```\n$verificationError\n```\nPlease inspect the error(s) and apply a fix using 'edit_file' or 'multi_replace_file_content'."
                             )
                             _messages.value = _messages.value + feedbackMsg
                             notifySessionUpdated()
 
-                            // Automatically continue loop for self-correction
                             runOrchestrationLoop()
                             return@launch
                         }
                     }
 
                     _status.value = HarnessStatus.COMPLETED
-                    _statusMessage.value = if (modifiedFilesInCurrentTask.isNotEmpty() && currentSettings.autoVerifyEdits) "Done (Verified)" else "Done"
+                    _statusMessage.value = if (hasVerifiableEdits && currentSettings.autoVerifyEdits) "Done (Verified)" else "Done"
                     notifySessionUpdated()
                     return@launch
                 }
 
-                // Initialize batch execution for all tool calls in this turn
                 currentBatchResults.clear()
                 remainingPendingTools.clear()
                 remainingPendingTools.addAll(response.toolCalls)
 
                 processNextToolInBatch()
 
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _status.value = HarnessStatus.ERROR
 
-                // Convert raw exceptions into user-friendly messages
                 val apiError = when (e) {
-                    is com.klix.code.data.agent.provider.ApiError -> e
-                    else -> com.klix.code.data.agent.provider.ApiError.fromException(
+                    is ApiError -> e
+                    else -> ApiError.fromException(
                         providerName = currentSettings.activeProvider.displayName,
                         cause = e
                     )
@@ -622,11 +675,11 @@ class AgentHarness(
 
                 val friendlyMessage = apiError.message ?: "Something went wrong. Please try again."
                 val statusHint = when (apiError) {
-                    is com.klix.code.data.agent.provider.ApiError.Unauthorized -> "Invalid API key"
-                    is com.klix.code.data.agent.provider.ApiError.ModelNotFound -> "Model unavailable"
-                    is com.klix.code.data.agent.provider.ApiError.RateLimited -> "Rate limited"
-                    is com.klix.code.data.agent.provider.ApiError.ServiceOverloaded -> "Server busy"
-                    is com.klix.code.data.agent.provider.ApiError.NetworkError -> "Connection error"
+                    is ApiError.Unauthorized -> "Invalid API key"
+                    is ApiError.ModelNotFound -> "Model unavailable"
+                    is ApiError.RateLimited -> "Rate limited"
+                    is ApiError.ServiceOverloaded -> "Server busy"
+                    is ApiError.NetworkError -> "Connection error"
                     else -> "Error"
                 }
                 _statusMessage.value = statusHint
@@ -643,31 +696,79 @@ class AgentHarness(
 
     private suspend fun processNextToolInBatch() {
         while (remainingPendingTools.isNotEmpty()) {
-            val toolCall = remainingPendingTools.removeAt(0)
-            val cleanName = toolCall.name.removePrefix("default_api:").trim()
+            val firstCall = remainingPendingTools.first()
+            val firstCleanName = firstCall.name.removePrefix("default_api:").trim()
 
-            if (cleanName == "ask_question") {
-                val question = toolCall.parsedArguments["question"] ?: "Clarification needed"
-                val options = AgentTools.parseStringList(toolCall.parsedArguments["options"])
-                val allowMultiple = toolCall.parsedArguments["allow_multiple"]?.toBoolean() ?: false
+            // Interactive user question always executes one at a time and pauses for UI answer
+            if (firstCleanName == "ask_question") {
+                remainingPendingTools.removeAt(0)
+                val question = firstCall.parsedArguments["question"] ?: "Clarification needed"
+                val options = AgentTools.parseStringList(firstCall.parsedArguments["options"])
+                val allowMultiple = firstCall.parsedArguments["allow_multiple"]?.toBoolean() ?: false
 
                 _status.value = HarnessStatus.AWAITING_APPROVAL
                 _statusMessage.value = "Awaiting response: $question"
                 val pendingQ = PendingQuestion(
-                    toolCall = toolCall,
+                    toolCall = firstCall,
                     question = question,
                     options = options,
                     allowMultiple = allowMultiple
                 )
                 _pendingQuestion.value = pendingQ
                 _pendingApproval.value = PendingApproval(
-                    toolCall = toolCall,
+                    toolCall = firstCall,
                     diff = null,
                     promptMessage = question,
                     questionOptions = options,
                     allowMultiple = allowMultiple
                 )
                 return
+            }
+
+            // Collect contiguous auto-approved read-only calls for parallel execution
+            if (isAutoApprovedReadOnly(firstCleanName)) {
+                val parallelBatch = mutableListOf<ToolCallRequest>()
+                while (remainingPendingTools.isNotEmpty()) {
+                    val peek = remainingPendingTools.first()
+                    val peekClean = peek.name.removePrefix("default_api:").trim()
+                    if (!isAutoApprovedReadOnly(peekClean)) break
+                    parallelBatch.add(remainingPendingTools.removeAt(0))
+                }
+
+                _status.value = HarnessStatus.EXECUTING_TOOL
+                _statusMessage.value = if (parallelBatch.size == 1) {
+                    "Running $firstCleanName..."
+                } else {
+                    "Running ${parallelBatch.size} read tools in parallel..."
+                }
+
+                val batchResults = executeReadOnlyBatch(parallelBatch)
+                currentBatchResults.addAll(batchResults)
+                continue
+            }
+
+            // Non-read-only or approval-gated tool: process next tool sequentially
+            val toolCall = remainingPendingTools.removeAt(0)
+            val cleanName = toolCall.name.removePrefix("default_api:").trim()
+            val callKey = buildCanonicalToolKey(cleanName, toolCall)
+            val callCount = (taskToolCallCounts[callKey] ?: 0) + 1
+            taskToolCallCounts[callKey] = callCount
+
+            if (callCount > MAX_IDENTICAL_TOOL_CALLS) {
+                consecutiveLoopBreaks++
+                if (consecutiveLoopBreaks >= MAX_CONSECUTIVE_LOOP_BREAKS) {
+                    forceNoToolsNextTurn = true
+                }
+                currentBatchResults.add(
+                    ToolCallResult(
+                        toolCallId = toolCall.id,
+                        name = toolCall.name,
+                        isSuccess = false,
+                        output = "",
+                        error = "Loop guard: '$cleanName' has been repeated $callCount times with identical arguments. Do not repeat this call; change strategy or explain the blocker to the user."
+                    )
+                )
+                continue
             }
 
             val isDestructive = AgentTools.isDestructive(cleanName)
@@ -678,7 +779,6 @@ class AgentHarness(
             }
 
             if (requiresApproval) {
-                // If write or edit, generate preview diff first
                 val previewResult = if (cleanName in listOf("write_file", "edit_file", "multi_replace_file_content", "multi_replace")) {
                     toolExecutor.execute(currentWorkspaceUri, toolCall, dryRunWrite = true)
                 } else null
@@ -688,7 +788,7 @@ class AgentHarness(
                     "edit_file" -> "Proposing targeted edit on '${toolCall.parsedArguments["path"]}'"
                     "multi_replace_file_content", "multi_replace" -> "Proposing multi-chunk edits on '${toolCall.parsedArguments["path"]}'"
                     "run_command" -> "Proposing shell command: `${toolCall.parsedArguments["command"]}`"
-                    else -> "Approval needed to execute '${cleanName}'"
+                    else -> "Approval needed to execute '$cleanName'"
                 }
 
                 _status.value = HarnessStatus.AWAITING_APPROVAL
@@ -698,10 +798,8 @@ class AgentHarness(
                     diff = previewResult?.proposedDiff,
                     promptMessage = promptMsg
                 )
-                // Pause batch execution until user approves or denies
                 return
             } else {
-                // Auto-approved
                 _status.value = HarnessStatus.EXECUTING_TOOL
                 _statusMessage.value = "Running $cleanName..."
 
@@ -710,17 +808,11 @@ class AgentHarness(
                     toolCall = toolCall,
                     dryRunWrite = false
                 )
-                if (result.isSuccess && cleanName in listOf("write_file", "edit_file", "multi_replace_file_content", "multi_replace")) {
-                    val path = toolCall.parsedArguments["path"]
-                    if (!path.isNullOrBlank()) {
-                        modifiedFilesInCurrentTask.add(path.trim().removePrefix("./").removePrefix("/"))
-                    }
-                }
+                onToolExecutedSideEffects(cleanName, toolCall, result)
                 currentBatchResults.add(result)
             }
         }
 
-        // All tools in this turn's batch have finished: commit unified tool result message
         if (currentBatchResults.isNotEmpty()) {
             val userResponseWithResults = ChatMessage(
                 role = MessageRole.USER,
@@ -732,91 +824,169 @@ class AgentHarness(
             notifySessionUpdated()
         }
 
-        // Continue next turn in orchestration loop
         runOrchestrationLoop()
     }
 
-    private fun buildSystemPrompt(): String {
-        val sb = StringBuilder()
-        sb.append("You are Klix AI, an elite agentic software engineer inside KlixCode, a mobile-first native Android IDE.\n")
-        sb.append("You have direct access to workspace tools to inspect, navigate, write, and execute code.\n\n")
+    private fun isAutoApprovedReadOnly(cleanName: String): Boolean {
+        return AgentTools.isReadOnly(cleanName) && currentSettings.autoApproveReadTools
+    }
 
-        sb.append("### Active Environment:\n")
-        sb.append("- Workspace: $currentWorkspaceName\n")
-        if (activeFileName != null) {
-            sb.append("- Currently Open File: $activeFileName\n")
-            if (activeFileContent != null && activeFileContent!!.length < 3000) {
-                sb.append("```\n$activeFileContent\n```\n")
+    private suspend fun executeReadOnlyBatch(batch: List<ToolCallRequest>): List<ToolCallResult> = coroutineScope {
+        val indexedDeferred = batch.mapIndexed { idx, toolCall ->
+            val cleanName = toolCall.name.removePrefix("default_api:").trim()
+            val callKey = buildCanonicalToolKey(cleanName, toolCall)
+            val priorCount = taskToolCallCounts[callKey] ?: 0
+            taskToolCallCounts[callKey] = priorCount + 1
+
+            val cached = if (cleanName in WORKSPACE_CACHEABLE_READS) taskReadCache[callKey] else null
+            if (cached != null) {
+                consecutiveLoopBreaks++
+                if (consecutiveLoopBreaks >= MAX_CONSECUTIVE_LOOP_BREAKS) {
+                    forceNoToolsNextTurn = true
+                }
+                val dedupedOutput = if (cached.output.length <= 600) {
+                    "[Cached: unchanged since earlier '$cleanName' in this task. Do not re-run without changes.]\n${cached.output}"
+                } else {
+                    val lines = cached.output.count { it == '\n' } + 1
+                    "[Cached: identical '$cleanName' already read in this task ($lines lines, ${cached.output.length} chars) with no workspace writes since. Use the earlier result.]"
+                }
+                async {
+                    idx to ToolCallResult(
+                        toolCallId = toolCall.id,
+                        name = toolCall.name,
+                        isSuccess = true,
+                        output = dedupedOutput
+                    )
+                }
+            } else if (priorCount + 1 > MAX_IDENTICAL_TOOL_CALLS) {
+                consecutiveLoopBreaks++
+                if (consecutiveLoopBreaks >= MAX_CONSECUTIVE_LOOP_BREAKS) {
+                    forceNoToolsNextTurn = true
+                }
+                async {
+                    idx to ToolCallResult(
+                        toolCallId = toolCall.id,
+                        name = toolCall.name,
+                        isSuccess = false,
+                        output = "",
+                        error = "Loop guard: '$cleanName' repeated with identical arguments. Move on or respond with findings."
+                    )
+                }
+            } else {
+                async {
+                    val result = toolExecutor.execute(
+                        rootTreeUri = currentWorkspaceUri,
+                        toolCall = toolCall,
+                        dryRunWrite = false
+                    )
+                    idx to result
+                }
             }
         }
 
-        if (detectedTaggedContext.isNotEmpty()) {
-            sb.append("\n### Tagged Project Resources (@ Mentions):\n")
-            sb.append("The user specifically tagged and highlighted the following project files/folders:\n")
-            for ((tagPath, content) in detectedTaggedContext) {
-                sb.append("\n#### @$tagPath:\n")
-                sb.append("```\n$content\n```\n")
+        val ordered = indexedDeferred.awaitAll().sortedBy { it.first }.map { it.second }
+        for ((idx, result) in ordered.withIndex()) {
+            val toolCall = batch[idx]
+            val cleanName = toolCall.name.removePrefix("default_api:").trim()
+            if (result.isSuccess && cleanName in WORKSPACE_CACHEABLE_READS && !result.output.startsWith("[Cached:")) {
+                consecutiveLoopBreaks = 0
+                val callKey = buildCanonicalToolKey(cleanName, toolCall)
+                taskReadCache[callKey] = result
             }
         }
+        ordered
+    }
 
-        sb.append("\n### Operating Guidelines:\n")
-        sb.append("1. **Plan-Then-Execute**: For complex or non-trivial requests, outline the inspection steps and planned edits before invoking modification tools.\n")
-        sb.append("2. **Inspect First**: Always inspect existing files using `read_file`, `list_dir`, or `search_files` before modifying them. Never guess file paths or content.\n")
-        sb.append("3. **Line-Sliced Reading**: Use `read_file` with optional `start_line` and `end_line` to inspect specific sections of large files. Output is 1-indexed.\n")
-        sb.append("4. **Pinpoint Surgical Edits**: Use `edit_file` for single contiguous changes, specifying `start_line` and `end_line` whenever possible along with exact `old_string`.\n")
-        sb.append("5. **Multi-Chunk Edits**: Use `multi_replace_file_content` when making multiple non-contiguous edits across a file in a single operation.\n")
-        sb.append("6. **Web Documentation & Search**: Use `search_web` to look up accurate APIs, documentation, and error solutions. Use `fetch_web_page` to retrieve official docs and reference pages.\n")
-        sb.append("7. **Automated Verification**: When you make code changes, the environment automatically verifies syntax and compilation. If errors are found, you will receive feedback to self-correct.\n")
-        sb.append("8. **Workspace Paths**: All tool paths must be relative to the workspace root without leading slashes (e.g., 'app/src/Main.kt').\n")
-        sb.append("9. **Concise Explanations**: Provide mobile-friendly, crisp summaries of changes made.\n")
-        sb.append("10. **Subagent Delegation**: Use 'invoke_subagent' when an investigation, extensive search, or complex exploration would clutter your context window. The subagent will run independently and return a synthesized summary.\n")
-        sb.append("11. **Interactive Clarification**: If requirements or implementation options are ambiguous, use 'ask_question' with clear options to clarify with the user.\n")
+    private fun onToolExecutedSideEffects(cleanName: String, toolCall: ToolCallRequest, result: ToolCallResult) {
+        if (result.isSuccess) {
+            consecutiveLoopBreaks = 0
+            if (cleanName in AgentTools.WORKSPACE_MUTATION_TOOL_NAMES) {
+                taskReadCache.clear()
+                taskToolCallCounts.keys.removeAll { it.startsWith("read_file|") || it.startsWith("list_dir|") || it.startsWith("search_files|") }
+            }
+            if (cleanName in listOf("write_file", "edit_file", "multi_replace_file_content", "multi_replace")) {
+                val path = toolCall.parsedArguments["path"]
+                if (!path.isNullOrBlank()) {
+                    modifiedFilesInCurrentTask.add(path.trim().removePrefix("./").removePrefix("/"))
+                }
+            }
+        }
+    }
 
-        return sb.toString()
+    private fun buildCanonicalToolKey(cleanName: String, toolCall: ToolCallRequest): String {
+        val sortedArgs = toolCall.parsedArguments.entries
+            .sortedBy { it.key }
+            .joinToString("&") { (k, v) ->
+                val normVal = if (k == "path") v.trim().removePrefix("./").removePrefix("/").let { if (it == ".") "" else it } else v.trim()
+                "$k=$normVal"
+            }
+        return "$cleanName|$sortedArgs"
+    }
+
+    private fun isVerifiableExtension(path: String): Boolean {
+        val lower = path.lowercase()
+        return lower.endsWith(".json") ||
+            lower.endsWith(".py") ||
+            lower.endsWith(".js") ||
+            lower.endsWith(".mjs") ||
+            lower.endsWith(".sh") ||
+            lower.endsWith(".bash")
     }
 
     private suspend fun runSubagentSession(task: String, maxTurns: Int): String = withContext(Dispatchers.IO) {
-        val adapter = ProviderAdapterFactory.getAdapter(currentSettings.activeProvider)
-        val subagentPrompt = buildString {
-            append("You are a specialized autonomous subagent inside KlixCode IDE.\n")
-            append("Your objective is to execute an isolated investigation or research subtask and return a concise, structured final report.\n\n")
-            append("### Subagent Task:\n")
-            append("$task\n\n")
-            append("### Guidelines:\n")
-            append("1. Use 'read_file', 'list_dir', and 'search_files' to inspect codebase files and symbols.\n")
-            append("2. Use 'search_web' and 'fetch_web_page' if web documentation is required.\n")
-            append("3. Once your investigation is complete, synthesize your findings into a clear, comprehensive markdown report with exact file paths, line ranges, and actionable findings.\n")
-        }
+        val adapter = adapterProvider(currentSettings.activeProvider)
+        val workspaceBlock = ContextBudgetManager.buildWorkspaceContextBlock(
+            workspaceName = currentWorkspaceName,
+            hasWorkspaceUri = currentWorkspaceUri != null,
+            workspaceFiles = workspaceFilesSnapshot,
+            activeFileName = null,
+            activeFileContent = null,
+            taggedContext = emptyMap()
+        )
+        val subagentPrompt = """
+            |You are a specialized autonomous subagent inside KlixCode IDE.
+            |Execute the isolated investigation task efficiently using minimal turns and parallel read-only tool calls.
+            |Return a concise, structured markdown report with exact file paths, line numbers, and findings.
+        """.trimMargin()
 
         val subMessages = mutableListOf<ChatMessage>()
-        subMessages.add(ChatMessage(role = MessageRole.USER, content = task))
+        subMessages.add(ChatMessage(role = MessageRole.USER, content = "$task\n\n$workspaceBlock"))
 
         var turns = 0
         var finalSummary = ""
+        val subReadCache = mutableMapOf<String, ToolCallResult>()
+        val subTools = if (currentWorkspaceUri != null) {
+            AgentTools.SUBAGENT_TOOLS
+        } else {
+            AgentTools.SUBAGENT_TOOLS.filterNot { it.name in AgentTools.WORKSPACE_FS_TOOL_NAMES }
+        }
 
         while (turns < maxTurns) {
             turns++
             val turnRequest = ProviderTurnRequest(
                 systemPrompt = subagentPrompt,
-                messages = subMessages,
-                tools = AgentTools.SUBAGENT_TOOLS,
+                messages = ContextBudgetManager.projectForWire(subMessages, recentFullFidelityCount = 4),
+                tools = subTools,
                 model = currentSettings.activeModel,
                 apiKey = currentApiKey,
                 customEndpoint = if (currentSettings.activeProvider == ModelProvider.CUSTOM_OPENAI_COMPATIBLE) {
                     currentSettings.customEndpointUrl
                 } else null,
                 temperature = currentSettings.temperature,
-                thinkingBudget = currentSettings.thinkingBudget
+                thinkingBudget = minOf(currentSettings.thinkingBudget, 1024),
+                toolMode = ToolMode.AUTO
             )
 
             val response = adapter.sendTurn(turnRequest)
             _totalPromptTokens.value += response.promptTokens
             _totalCompletionTokens.value += response.completionTokens
+            _totalCachedTokens.value += response.cachedPromptTokens
 
             val assistantMsg = ChatMessage(
                 role = MessageRole.ASSISTANT,
                 content = response.textResponse ?: "",
                 thought = response.thoughtResponse,
+                thoughtSignature = response.thoughtSignature,
                 toolCalls = response.toolCalls
             )
             subMessages.add(assistantMsg)
@@ -826,15 +996,17 @@ class AgentHarness(
                 break
             }
 
-            // Execute subagent tool calls
-            val toolResults = mutableListOf<ToolCallResult>()
-            for (tc in response.toolCalls) {
-                val res = toolExecutor.execute(
-                    rootTreeUri = currentWorkspaceUri,
-                    toolCall = tc,
-                    dryRunWrite = false
-                )
-                toolResults.add(res)
+            val allReadOnly = response.toolCalls.all {
+                AgentTools.isReadOnly(it.name.removePrefix("default_api:").trim())
+            }
+            val toolResults = if (allReadOnly && response.toolCalls.size > 1) {
+                coroutineScope {
+                    response.toolCalls.map { tc ->
+                        async { executeSubagentTool(tc, subReadCache) }
+                    }.awaitAll()
+                }
+            } else {
+                response.toolCalls.map { tc -> executeSubagentTool(tc, subReadCache) }
             }
 
             subMessages.add(
@@ -851,6 +1023,40 @@ class AgentHarness(
                 ?: "(Subagent reached turn budget without generating final report)"
         }
 
-        finalSummary
+        if (finalSummary.length > MAX_SUBAGENT_REPORT_CHARS) {
+            finalSummary.take(MAX_SUBAGENT_REPORT_CHARS) + "\n\n... [subagent report truncated at $MAX_SUBAGENT_REPORT_CHARS chars]"
+        } else {
+            finalSummary
+        }
+    }
+
+    private suspend fun executeSubagentTool(
+        tc: ToolCallRequest,
+        subReadCache: MutableMap<String, ToolCallResult>
+    ): ToolCallResult {
+        val clean = tc.name.removePrefix("default_api:").trim()
+        val key = buildCanonicalToolKey(clean, tc)
+        val cached = if (clean in WORKSPACE_CACHEABLE_READS) subReadCache[key] else null
+        if (cached != null) {
+            return ToolCallResult(
+                toolCallId = tc.id,
+                name = tc.name,
+                isSuccess = true,
+                output = "[Cached; unchanged in subagent session]\n${cached.output.take(400)}"
+            )
+        }
+        val res = toolExecutor.execute(
+            rootTreeUri = currentWorkspaceUri,
+            toolCall = tc,
+            dryRunWrite = false
+        )
+        if (res.isSuccess && clean in WORKSPACE_CACHEABLE_READS) {
+            subReadCache[key] = res
+        } else if (res.isSuccess && clean in AgentTools.WORKSPACE_MUTATION_TOOL_NAMES) {
+            subReadCache.clear()
+        }
+        return res
     }
 }
+
+private val WORKSPACE_CACHEABLE_READS = setOf("read_file", "list_dir", "search_files")

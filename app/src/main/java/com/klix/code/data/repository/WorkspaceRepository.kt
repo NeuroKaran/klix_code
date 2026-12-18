@@ -305,7 +305,19 @@ class WorkspaceRepositoryImpl @JvmOverloads constructor(
         if (!isSubPath(dirFile, rootFile) || !dirFile.isDirectory) return@withContext emptyList()
 
         dirFile.listFiles()?.filter { !it.name.startsWith(".klix") && it.name != ".git" }
-            ?.map { buildNodeFromFile(it, 0) }
+            ?.map { child ->
+                val isDir = child.isDirectory
+                FileNode(
+                    uri = Uri.fromFile(child),
+                    name = child.name.ifEmpty { if (isDir) "folder" else "file" },
+                    isDirectory = isDir,
+                    mimeType = if (isDir) null else resolveMimeType(child.name),
+                    size = if (isDir) 0L else child.length(),
+                    lastModified = child.lastModified(),
+                    children = emptyList(),
+                    level = 0
+                )
+            }
             ?.sortedWith(compareBy<FileNode> { !it.isDirectory }.thenBy { it.name.lowercase() })
             ?: emptyList()
     }
@@ -339,6 +351,7 @@ class WorkspaceRepositoryImpl @JvmOverloads constructor(
                     searchRecursive(child, nextPath)
                 } else {
                     if (name.startsWith(".")) continue
+                    if (child.length() > 1_048_576L) continue
                     val ext = name.substringAfterLast('.', "").lowercase()
                     val isText = ext in setOf(
                         "kt", "kts", "java", "py", "js", "ts", "json", "html", "css",
@@ -353,11 +366,17 @@ class WorkspaceRepositoryImpl @JvmOverloads constructor(
                             for (line in lines) {
                                 if (results.size >= maxResults) break
                                 if (line.contains(query, ignoreCase = true)) {
+                                    val preview = line.trim()
+                                    val cappedPreview = if (preview.length > 240) {
+                                        preview.take(240) + "..."
+                                    } else {
+                                        preview
+                                    }
                                     results.add(
                                         SearchMatch(
                                             filePath = filePath,
                                             lineNumber = lineNum,
-                                            lineContent = line.trim()
+                                            lineContent = cappedPreview
                                         )
                                     )
                                 }

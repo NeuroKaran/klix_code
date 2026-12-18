@@ -41,6 +41,7 @@ class GeminiAdapter(
         val contentsArray = JSONArray()
         var currentRole: String? = null
         var currentPartsArray: JSONArray? = null
+        val isGemini3 = request.model.contains("gemini-3", ignoreCase = true)
 
         for (msg in request.messages) {
             val role = if (msg.role == MessageRole.USER) "user" else "model"
@@ -50,22 +51,32 @@ class GeminiAdapter(
                 val thoughtPart = JSONObject()
                 thoughtPart.put("text", msg.thought)
                 thoughtPart.put("thought", true)
+                if (!msg.thoughtSignature.isNullOrBlank() && msg.toolCalls.isEmpty()) {
+                    thoughtPart.put("thoughtSignature", msg.thoughtSignature)
+                }
                 partsArray.put(thoughtPart)
             }
 
             if (msg.content.isNotBlank()) {
-                partsArray.put(JSONObject().put("text", msg.content))
+                val textPart = JSONObject().put("text", msg.content)
+                if (msg.role != MessageRole.USER && msg.thought.isNullOrBlank() && !msg.thoughtSignature.isNullOrBlank() && msg.toolCalls.isEmpty()) {
+                    textPart.put("thoughtSignature", msg.thoughtSignature)
+                }
+                partsArray.put(textPart)
             }
 
             for (att in msg.attachments) {
                 appendAttachmentParts(att, request.apiKey, partsArray)
             }
 
-            for (tc in msg.toolCalls) {
+            for ((idx, tc) in msg.toolCalls.withIndex()) {
                 val partObj = JSONObject()
-                if (!tc.thoughtSignature.isNullOrBlank()) {
-                    partObj.put("thought_signature", tc.thoughtSignature)
-                    partObj.put("thoughtSignature", tc.thoughtSignature)
+                val effectiveSig = tc.thoughtSignature?.takeIf { it.isNotBlank() }
+                    ?: if (idx == 0) msg.thoughtSignature?.takeIf { it.isNotBlank() } else null
+                if (effectiveSig != null) {
+                    partObj.put("thoughtSignature", effectiveSig)
+                } else if (isGemini3) {
+                    partObj.put("thoughtSignature", "skip_thought_signature_validator")
                 }
                 val fcObj = JSONObject()
                 fcObj.put("name", tc.name)
@@ -104,7 +115,7 @@ class GeminiAdapter(
         }
         root.put("contents", contentsArray)
 
-        // Tools
+        // Tools & ToolConfig
         if (request.tools.isNotEmpty()) {
             val functionDeclarations = JSONArray()
             for (tool in request.tools) {
@@ -116,18 +127,62 @@ class GeminiAdapter(
             }
             val toolsArray = JSONArray().put(JSONObject().put("functionDeclarations", functionDeclarations))
             root.put("tools", toolsArray)
+
+            val modeStr = if (request.toolMode == ToolMode.NONE) "NONE" else "AUTO"
+            val toolConfig = JSONObject().put(
+                "functionCallingConfig",
+                JSONObject().put("mode", modeStr)
+            )
+            root.put("toolConfig", toolConfig)
         }
 
         // Generation Config
         val genConfig = JSONObject()
         genConfig.put("temperature", request.temperature.toDouble())
-        if (request.thinkingBudget > 0 && !request.model.contains("1.5")) {
-            val thinkingConfig = JSONObject()
-            thinkingConfig.put("thinkingBudget", request.thinkingBudget)
-            genConfig.put("thinkingConfig", thinkingConfig)
+        buildThinkingConfig(request.model, request.thinkingBudget)?.let {
+            genConfig.put("thinkingConfig", it)
         }
         root.put("generationConfig", genConfig)
         return root
+    }
+
+    internal fun buildThinkingConfig(model: String, thinkingBudget: Int): JSONObject? {
+        val m = model.lowercase()
+        val supportsThinking = m.contains("2.5") ||
+            m.contains("gemini-3") ||
+            m.contains("thinking")
+        if (!supportsThinking) return null
+
+        val cfg = JSONObject()
+        if (m.contains("gemini-3")) {
+            val level = when {
+                thinkingBudget <= 0 -> "minimal"
+                thinkingBudget <= 1024 -> "low"
+                thinkingBudget <= 4096 -> "medium"
+                else -> "high"
+            }
+            cfg.put("thinkingLevel", level)
+            if (thinkingBudget > 0) {
+                cfg.put("includeThoughts", true)
+            }
+            return cfg
+        }
+
+        // Gemini 2.5 series
+        val isPro = m.contains("pro")
+        if (thinkingBudget <= 0) {
+            if (isPro) {
+                // Gemini 2.5 Pro does not allow disabling thinking completely; use minimal floor
+                cfg.put("thinkingBudget", 128)
+            } else {
+                cfg.put("thinkingBudget", 0)
+            }
+            return cfg
+        }
+
+        cfg.put("thinkingBudget", thinkingBudget)
+        cfg.put("includeThoughts", true)
+        return cfg
     }
 
     private suspend fun appendAttachmentParts(
@@ -330,12 +385,21 @@ class GeminiAdapter(
 
             var textResp: String? = null
             var thoughtResp: String? = null
+            var msgThoughtSignature: String? = null
             val toolCalls = mutableListOf<ToolCallRequest>()
 
             if (parts != null) {
                 for (i in 0 until parts.length()) {
                     val part = parts.getJSONObject(i)
                     val isThought = part.optBoolean("thought", false)
+                    val partSignature = when {
+                        part.has("thoughtSignature") && !part.isNull("thoughtSignature") -> part.optString("thoughtSignature")
+                        part.has("thought_signature") && !part.isNull("thought_signature") -> part.optString("thought_signature")
+                        else -> null
+                    }?.takeIf { it.isNotBlank() }
+                    if (partSignature != null && msgThoughtSignature == null) {
+                        msgThoughtSignature = partSignature
+                    }
 
                     if (part.has("text")) {
                         val text = part.optString("text")
@@ -351,13 +415,11 @@ class GeminiAdapter(
                         val argsObj = fc.optJSONObject("args") ?: JSONObject()
                         val rawArgs = argsObj.toString()
 
-                        val signature = when {
-                            part.has("thought_signature") && !part.isNull("thought_signature") -> part.optString("thought_signature")
-                            part.has("thoughtSignature") && !part.isNull("thoughtSignature") -> part.optString("thoughtSignature")
-                            fc.has("thought_signature") && !fc.isNull("thought_signature") -> fc.optString("thought_signature")
+                        val signature = partSignature ?: when {
                             fc.has("thoughtSignature") && !fc.isNull("thoughtSignature") -> fc.optString("thoughtSignature")
+                            fc.has("thought_signature") && !fc.isNull("thought_signature") -> fc.optString("thought_signature")
                             else -> null
-                        }
+                        }?.takeIf { it.isNotBlank() }
 
                         toolCalls.add(
                             ToolCallRequest(
@@ -375,13 +437,18 @@ class GeminiAdapter(
             val usage = respJson.optJSONObject("usageMetadata")
             val promptTokens = usage?.optInt("promptTokenCount", 0) ?: 0
             val completionTokens = usage?.optInt("candidatesTokenCount", 0) ?: 0
+            val cachedPromptTokens = usage?.optInt("cachedContentTokenCount", 0) ?: 0
+            val thinkingTokens = usage?.optInt("thoughtsTokenCount", 0) ?: 0
 
             ProviderTurnResponse(
                 textResponse = textResp,
                 thoughtResponse = thoughtResp,
+                thoughtSignature = msgThoughtSignature,
                 toolCalls = toolCalls,
                 promptTokens = promptTokens,
                 completionTokens = completionTokens,
+                cachedPromptTokens = cachedPromptTokens,
+                thinkingTokens = thinkingTokens,
                 rawJson = responseBody
             )
         }
@@ -445,8 +512,10 @@ class GeminiAdapter(
 
             list.sortByDescending {
                 when {
+                    it.id.startsWith("gemini-3.5") -> 110
+                    it.id.startsWith("gemini-3.1") -> 105
+                    it.id.startsWith("gemini-3") -> 102
                     it.id.startsWith("gemini-2.5") -> 100
-                    it.id.startsWith("gemini-3.1") -> 95
                     it.id.startsWith("gemini-2.0") -> 90
                     it.id.startsWith("gemini-1.5") -> 80
                     else -> 10

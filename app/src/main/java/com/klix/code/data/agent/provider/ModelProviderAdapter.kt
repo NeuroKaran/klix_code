@@ -33,12 +33,18 @@ data class ChatMessage(
     val role: MessageRole,
     val content: String,
     val thought: String? = null,
+    val thoughtSignature: String? = null,
     val toolCalls: List<ToolCallRequest> = emptyList(),
     val toolResults: List<ToolCallResult> = emptyList(),
     val timestamp: Long = System.currentTimeMillis(),
     val command: String? = null,
     val attachments: List<ChatAttachment> = emptyList()
 )
+
+enum class ToolMode {
+    AUTO,
+    NONE
+}
 
 data class ProviderTurnRequest(
     val systemPrompt: String,
@@ -48,15 +54,19 @@ data class ProviderTurnRequest(
     val apiKey: String,
     val customEndpoint: String? = null,
     val temperature: Float = 0.2f,
-    val thinkingBudget: Int = 0
+    val thinkingBudget: Int = 0,
+    val toolMode: ToolMode = ToolMode.AUTO
 )
 
 data class ProviderTurnResponse(
     val textResponse: String?,
     val thoughtResponse: String? = null,
+    val thoughtSignature: String? = null,
     val toolCalls: List<ToolCallRequest>,
     val promptTokens: Int = 0,
     val completionTokens: Int = 0,
+    val cachedPromptTokens: Int = 0,
+    val thinkingTokens: Int = 0,
     val rawJson: String? = null
 )
 

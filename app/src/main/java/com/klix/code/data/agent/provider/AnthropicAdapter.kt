@@ -25,7 +25,13 @@ class AnthropicAdapter(
     internal fun buildRequestPayload(request: ProviderTurnRequest): JSONObject {
         val root = JSONObject()
         root.put("model", request.model)
-        root.put("system", request.systemPrompt)
+        if (request.systemPrompt.isNotBlank()) {
+            val sysBlock = JSONObject()
+                .put("type", "text")
+                .put("text", request.systemPrompt)
+                .put("cache_control", JSONObject().put("type", "ephemeral"))
+            root.put("system", JSONArray().put(sysBlock))
+        }
 
         if (request.thinkingBudget > 0) {
             val budget = maxOf(1024, request.thinkingBudget)
@@ -42,16 +48,24 @@ class AnthropicAdapter(
             root.put("temperature", request.temperature.toDouble())
         }
 
-        // Tools
-        val toolsArray = JSONArray()
-        for (tool in request.tools) {
-            val tObj = JSONObject()
-            tObj.put("name", tool.name)
-            tObj.put("description", tool.description)
-            tObj.put("input_schema", tool.toJsonSchema())
-            toolsArray.put(tObj)
+        // Tools with cache_control breakpoint on last declaration
+        if (request.tools.isNotEmpty()) {
+            val toolsArray = JSONArray()
+            for ((idx, tool) in request.tools.withIndex()) {
+                val tObj = JSONObject()
+                tObj.put("name", tool.name)
+                tObj.put("description", tool.description)
+                tObj.put("input_schema", tool.toJsonSchema())
+                if (idx == request.tools.lastIndex) {
+                    tObj.put("cache_control", JSONObject().put("type", "ephemeral"))
+                }
+                toolsArray.put(tObj)
+            }
+            root.put("tools", toolsArray)
+            if (request.toolMode == ToolMode.NONE) {
+                root.put("tool_choice", JSONObject().put("type", "none"))
+            }
         }
-        root.put("tools", toolsArray)
 
         // Messages
         val messagesArray = JSONArray()
@@ -61,6 +75,15 @@ class AnthropicAdapter(
         for (msg in request.messages) {
             val role = if (msg.role == MessageRole.USER) "user" else "assistant"
             val contentArray = JSONArray()
+
+            // Preserve signed thinking blocks in multi-turn tool use loops
+            if (msg.role == MessageRole.ASSISTANT && !msg.thought.isNullOrBlank() && !msg.thoughtSignature.isNullOrBlank()) {
+                val thinkingBlock = JSONObject()
+                    .put("type", "thinking")
+                    .put("thinking", msg.thought)
+                    .put("signature", msg.thoughtSignature)
+                contentArray.put(thinkingBlock)
+            }
 
             for (att in msg.attachments) {
                 appendAttachmentBlocks(att, contentArray)
@@ -112,6 +135,19 @@ class AnthropicAdapter(
                 currentContentArray = contentArray
             }
         }
+
+        // Rolling prompt cache breakpoint on the penultimate message for multi-turn efficiency
+        if (messagesArray.length() >= 3) {
+            val cacheTargetMsg = messagesArray.optJSONObject(messagesArray.length() - 2)
+            val cacheTargetContent = cacheTargetMsg?.optJSONArray("content")
+            if (cacheTargetContent != null && cacheTargetContent.length() > 0) {
+                val lastBlock = cacheTargetContent.optJSONObject(cacheTargetContent.length() - 1)
+                if (lastBlock != null && lastBlock.optString("type") != "thinking") {
+                    lastBlock.put("cache_control", JSONObject().put("type", "ephemeral"))
+                }
+            }
+        }
+
         root.put("messages", messagesArray)
         return root
     }
@@ -231,6 +267,7 @@ class AnthropicAdapter(
 
             var textResp: String? = null
             var thoughtResp: String? = null
+            var thoughtSig: String? = null
             val toolCalls = mutableListOf<ToolCallRequest>()
 
             for (i in 0 until contentArr.length()) {
@@ -241,6 +278,8 @@ class AnthropicAdapter(
                     }
                     "thinking" -> {
                         thoughtResp = (thoughtResp ?: "") + block.optString("thinking")
+                        val sig = block.optString("signature").takeIf { it.isNotBlank() }
+                        if (sig != null) thoughtSig = sig
                     }
                     "tool_use" -> {
                         val id = block.optString("id")
@@ -262,13 +301,16 @@ class AnthropicAdapter(
             val usage = respJson.optJSONObject("usage")
             val promptTokens = usage?.optInt("input_tokens", 0) ?: 0
             val completionTokens = usage?.optInt("output_tokens", 0) ?: 0
+            val cachedPromptTokens = usage?.optInt("cache_read_input_tokens", 0) ?: 0
 
             ProviderTurnResponse(
                 textResponse = textResp,
                 thoughtResponse = thoughtResp,
+                thoughtSignature = thoughtSig,
                 toolCalls = toolCalls,
                 promptTokens = promptTokens,
                 completionTokens = completionTokens,
+                cachedPromptTokens = cachedPromptTokens,
                 rawJson = responseBody
             )
         }

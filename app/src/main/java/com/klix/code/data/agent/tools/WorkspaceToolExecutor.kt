@@ -24,6 +24,19 @@ class WorkspaceToolExecutor(
         .build()
 ) {
 
+    companion object {
+        const val DEFAULT_READ_LINES = 350
+        const val MAX_READ_OUTPUT_CHARS = 20_000
+        const val MAX_LINE_DISPLAY_CHARS = 2_000
+        const val MAX_LIST_DIR_ENTRIES = 100
+        const val MAX_SEARCH_RESULTS = 30
+        const val MAX_SEARCH_OUTPUT_CHARS = 8_000
+        const val MAX_COMMAND_OUTPUT_CHARS = 8_000
+        const val DEFAULT_FETCH_MAX_CHARS = 6_000
+        const val HARD_FETCH_MAX_CHARS = 15_000
+        private val SKIP_RECURSE_DIRS = setOf("node_modules", "__pycache__", "build", ".gradle", ".venv", "venv")
+    }
+
     var subagentRunner: (suspend (task: String, maxTurns: Int) -> String)? = null
 
     /**
@@ -71,7 +84,7 @@ class WorkspaceToolExecutor(
     private suspend fun executeInvokeSubagent(toolCall: ToolCallRequest): ToolCallResult {
         val task = toolCall.parsedArguments["task"]
             ?: return ToolCallResult(toolCall.id, toolCall.name, false, "", "Missing required parameter 'task'.")
-        val maxTurns = minOf(15, maxOf(1, toolCall.parsedArguments["max_turns"]?.toIntOrNull() ?: 8))
+        val maxTurns = minOf(12, maxOf(1, toolCall.parsedArguments["max_turns"]?.toIntOrNull() ?: 6))
 
         val runner = subagentRunner
             ?: return ToolCallResult(toolCall.id, toolCall.name, false, "", "Subagent execution runner is not configured.")
@@ -168,7 +181,7 @@ class WorkspaceToolExecutor(
         val end = if (endLineArg != null) {
             minOf(totalLines, maxOf(start, endLineArg))
         } else {
-            if (startLineArg == null && totalLines > 800) 800 else totalLines
+            if (startLineArg == null && totalLines > DEFAULT_READ_LINES) DEFAULT_READ_LINES else totalLines
         }
 
         if (start > end) {
@@ -182,14 +195,29 @@ class WorkspaceToolExecutor(
         }
 
         val sb = StringBuilder()
+        var lastIncludedLine = start - 1
+        var truncatedByChars = false
         for (i in start..end) {
-            val lineContent = lines[i - 1].removeSuffix("\r")
-            sb.append(i).append(": ").append(lineContent)
-            if (i < end) sb.append("\n")
+            val rawLine = lines[i - 1].removeSuffix("\r")
+            val displayLine = if (rawLine.length > MAX_LINE_DISPLAY_CHARS) {
+                rawLine.take(MAX_LINE_DISPLAY_CHARS) + "... [line truncated]"
+            } else {
+                rawLine
+            }
+            val entry = "$i: $displayLine"
+            if (sb.isNotEmpty() && sb.length + entry.length + 1 > MAX_READ_OUTPUT_CHARS) {
+                truncatedByChars = true
+                break
+            }
+            if (sb.isNotEmpty()) sb.append("\n")
+            sb.append(entry)
+            lastIncludedLine = i
         }
 
-        if (startLineArg == null && endLineArg == null && totalLines > 800) {
-            sb.append("\n\n[File has $totalLines lines. Showing lines 1 to 800. Use start_line and end_line to inspect specific ranges.]")
+        if (truncatedByChars) {
+            sb.append("\n\n[File has $totalLines lines. Truncated at char budget (~$MAX_READ_OUTPUT_CHARS chars). Pass start_line=${lastIncludedLine + 1} to continue reading.]")
+        } else if (startLineArg == null && endLineArg == null && totalLines > DEFAULT_READ_LINES) {
+            sb.append("\n\n[File has $totalLines lines. Showing lines 1 to $lastIncludedLine. Use start_line and end_line to inspect specific ranges.]")
         }
 
         return ToolCallResult(
@@ -490,9 +518,37 @@ class WorkspaceToolExecutor(
         }
         val rawPath = (toolCall.parsedArguments["path"] ?: "").trim().removePrefix("./").removePrefix("/")
         val path = if (rawPath == "." || rawPath == "/") "" else rawPath
-        val nodes = repository.listDirectory(rootTreeUri, path)
+        val maxDepth = (toolCall.parsedArguments["depth"]?.toIntOrNull() ?: 1).coerceIn(1, 3)
 
-        if (nodes.isEmpty()) {
+        val lines = mutableListOf<String>()
+        var truncated = false
+
+        suspend fun walkDir(relPath: String, currentDepth: Int, indent: String) {
+            if (lines.size >= MAX_LIST_DIR_ENTRIES) {
+                truncated = true
+                return
+            }
+            val nodes = repository.listDirectory(rootTreeUri, relPath)
+            for (node in nodes) {
+                if (lines.size >= MAX_LIST_DIR_ENTRIES) {
+                    truncated = true
+                    return
+                }
+                if (node.isDirectory) {
+                    lines.add("$indent[DIR]  ${node.name}/")
+                    if (currentDepth < maxDepth && node.name !in SKIP_RECURSE_DIRS && !node.name.startsWith(".")) {
+                        val childRel = if (relPath.isEmpty()) node.name else "$relPath/${node.name}"
+                        walkDir(childRel, currentDepth + 1, "$indent  ")
+                    }
+                } else {
+                    lines.add("$indent[FILE] ${node.name} (${node.size} bytes)")
+                }
+            }
+        }
+
+        walkDir(path, 1, "")
+
+        if (lines.isEmpty()) {
             return ToolCallResult(
                 toolCallId = toolCall.id,
                 name = toolCall.name,
@@ -501,20 +557,16 @@ class WorkspaceToolExecutor(
             )
         }
 
-        val sb = StringBuilder()
-        for (node in nodes) {
-            if (node.isDirectory) {
-                sb.append("[DIR]  ").append(node.name).append("/\n")
-            } else {
-                sb.append("[FILE] ").append(node.name).append(" (").append(node.size).append(" bytes)\n")
-            }
+        val sb = StringBuilder(lines.joinToString("\n"))
+        if (truncated) {
+            sb.append("\n... (truncated at $MAX_LIST_DIR_ENTRIES entries; pass a narrower 'path' to inspect more)")
         }
 
         return ToolCallResult(
             toolCallId = toolCall.id,
             name = toolCall.name,
             isSuccess = true,
-            output = sb.toString().trimEnd()
+            output = sb.toString()
         )
     }
 
@@ -526,7 +578,7 @@ class WorkspaceToolExecutor(
             ?: return ToolCallResult(toolCall.id, toolCall.name, false, "", "Missing required parameter 'query'.")
         val scope = toolCall.parsedArguments["path"]
 
-        val matches = repository.searchFiles(rootTreeUri, query, scope)
+        val matches = repository.searchFiles(rootTreeUri, query, scope, maxResults = MAX_SEARCH_RESULTS)
         if (matches.isEmpty()) {
             return ToolCallResult(
                 toolCallId = toolCall.id,
@@ -537,8 +589,18 @@ class WorkspaceToolExecutor(
         }
 
         val sb = StringBuilder("Found ${matches.size} match(es):\n")
+        var truncated = false
         for (match in matches) {
-            sb.append("${match.filePath}:${match.lineNumber}: ${match.lineContent}\n")
+            val linePreview = if (match.lineContent.length > 200) match.lineContent.take(200) + "..." else match.lineContent
+            val entry = "${match.filePath}:${match.lineNumber}: $linePreview\n"
+            if (sb.length + entry.length > MAX_SEARCH_OUTPUT_CHARS) {
+                truncated = true
+                break
+            }
+            sb.append(entry)
+        }
+        if (truncated || matches.size >= MAX_SEARCH_RESULTS) {
+            sb.append("\n[Results capped at $MAX_SEARCH_RESULTS matches / $MAX_SEARCH_OUTPUT_CHARS chars; specify 'path' or a more specific 'query' to narrow results.]")
         }
 
         return ToolCallResult(
@@ -549,11 +611,7 @@ class WorkspaceToolExecutor(
         )
     }
 
-    private suspend fun executeRunCommand(rootTreeUri: Uri?, toolCall: ToolCallRequest): ToolCallResult {
-        val command = toolCall.parsedArguments["command"]
-            ?: return ToolCallResult(toolCall.id, toolCall.name, false, "", "Missing required parameter 'command'.")
-
-        val explicitDir = toolCall.parsedArguments["working_dir"] ?: toolCall.parsedArguments["workingDir"]
+    internal fun resolveWorkingDir(rootTreeUri: Uri?, explicitDir: String?): String {
         val baseWsDir = if (rootTreeUri != null) {
             val normPath = (rootTreeUri.path ?: "").replace('\\', '/').trimEnd('/')
             if (normPath.contains("/workspaces/")) {
@@ -565,7 +623,7 @@ class WorkspaceToolExecutor(
             "/workspaces/default"
         }
 
-        val workingDir = if (!explicitDir.isNullOrBlank()) {
+        return if (!explicitDir.isNullOrBlank()) {
             val trimmedDir = explicitDir.trim().replace('\\', '/')
             if (trimmedDir.startsWith("/")) {
                 trimmedDir
@@ -593,15 +651,56 @@ class WorkspaceToolExecutor(
         } else {
             baseWsDir
         }
+    }
+
+    private suspend fun executeRunCommand(rootTreeUri: Uri?, toolCall: ToolCallRequest): ToolCallResult {
+        val command = toolCall.parsedArguments["command"]
+            ?: return ToolCallResult(toolCall.id, toolCall.name, false, "", "Missing required parameter 'command'.")
+
+        val explicitDir = toolCall.parsedArguments["working_dir"] ?: toolCall.parsedArguments["workingDir"]
+        val workingDir = resolveWorkingDir(rootTreeUri, explicitDir)
 
         val result = executionProvider.runCommand(command, workingDir)
+        val rawOutput = result.combinedOutput.ifEmpty { "(Process completed with exit code ${result.exitCode})" }
+        val boundedOutput = boundCommandOutput(rootTreeUri, toolCall.id, rawOutput)
+        val boundedError = if (!result.isSuccess && result.stderr.isNotBlank()) {
+            if (result.stderr.length > 2000) "... " + result.stderr.takeLast(2000) else result.stderr
+        } else null
+
         return ToolCallResult(
             toolCallId = toolCall.id,
             name = toolCall.name,
             isSuccess = result.isSuccess,
-            output = result.combinedOutput.ifEmpty { "(Process completed with exit code ${result.exitCode})" },
-            error = if (!result.isSuccess && result.stderr.isNotBlank()) result.stderr else null
+            output = boundedOutput,
+            error = boundedError
         )
+    }
+
+    private suspend fun boundCommandOutput(rootTreeUri: Uri?, toolCallId: String, rawOutput: String): String {
+        if (rawOutput.length <= MAX_COMMAND_OUTPUT_CHARS) return rawOutput
+
+        val headBudget = 2400
+        val tailBudget = 4800
+        val head = rawOutput.take(headBudget).substringBeforeLast('\n', rawOutput.take(headBudget))
+        val tail = rawOutput.takeLast(tailBudget).substringAfter('\n', rawOutput.takeLast(tailBudget))
+        val omittedChars = (rawOutput.length - head.length - tail.length).coerceAtLeast(0)
+
+        var spillHint = ""
+        if (rootTreeUri != null) {
+            val safeId = toolCallId.replace(Regex("[^a-zA-Z0-9_-]"), "").take(12).ifEmpty { "out" }
+            val logPath = ".klix/tmp/cmd_$safeId.log"
+            try {
+                val logDoc = repository.findOrCreateDocumentByPath(rootTreeUri, logPath)
+                if (logDoc != null) {
+                    repository.writeFile(logDoc.uri, rawOutput)
+                    spillHint = "; full log saved to '$logPath' (inspect via read_file if needed)"
+                }
+            } catch (_: Exception) {
+                // Best-effort log spill
+            }
+        }
+
+        return "$head\n\n... [truncated $omittedChars chars of ${rawOutput.length} total$spillHint] ...\n\n$tail"
     }
 
     private data class MatchResult(
@@ -759,7 +858,8 @@ class WorkspaceToolExecutor(
             return@withContext ToolCallResult(toolCall.id, toolCall.name, false, "", "Invalid URL '$url'. Must start with http:// or https://")
         }
 
-        val maxLen = toolCall.parsedArguments["max_length"]?.toIntOrNull() ?: 10000
+        val maxLen = (toolCall.parsedArguments["max_length"]?.toIntOrNull() ?: DEFAULT_FETCH_MAX_CHARS)
+            .coerceIn(100, HARD_FETCH_MAX_CHARS)
 
         try {
             val request = Request.Builder()
@@ -907,24 +1007,52 @@ class WorkspaceToolExecutor(
             }
         }
 
-        // 2. Sandbox compiler/linter checks via executionProvider
-        for (path in modifiedPaths) {
-            val cmd = when {
-                path.endsWith(".py", ignoreCase = true) -> "python3 -m py_compile \"$path\" 2>&1 || python -m py_compile \"$path\" 2>&1"
-                path.endsWith(".js", ignoreCase = true) || path.endsWith(".mjs", ignoreCase = true) -> "node -c \"$path\" 2>&1"
-                path.endsWith(".sh", ignoreCase = true) || path.endsWith(".bash", ignoreCase = true) -> "sh -n \"$path\" 2>&1"
-                else -> null
-            }
+        // 2. Sandbox compiler/linter checks via executionProvider (batched per language in workspace cwd)
+        val workingDir = resolveWorkingDir(rootTreeUri, null)
+        val pyFiles = modifiedPaths.filter { it.endsWith(".py", ignoreCase = true) }
+        val jsFiles = modifiedPaths.filter { it.endsWith(".js", ignoreCase = true) || it.endsWith(".mjs", ignoreCase = true) }
+        val shFiles = modifiedPaths.filter { it.endsWith(".sh", ignoreCase = true) || it.endsWith(".bash", ignoreCase = true) }
 
-            if (cmd != null) {
-                val result = executionProvider.runCommand(cmd)
-                if (!result.isSuccess) {
-                    val output = result.combinedOutput
-                    val isCommandMissing = output.contains("not found", ignoreCase = true) ||
-                                           output.contains("No such file or directory", ignoreCase = true)
-                    if (!isCommandMissing && output.isNotBlank()) {
-                        errorList.add("Verification error in '$path':\n$output")
-                    }
+        if (pyFiles.isNotEmpty()) {
+            val pyChecks = pyFiles.joinToString(" && ") { path ->
+                "(python3 -m py_compile \"$path\" 2>&1 || python -m py_compile \"$path\" 2>&1)"
+            }
+            val result = executionProvider.runCommand(pyChecks, workingDir)
+            if (!result.isSuccess) {
+                val output = result.combinedOutput
+                val isCommandMissing = output.contains("not found", ignoreCase = true) ||
+                    output.contains("No such file or directory", ignoreCase = true)
+                if (!isCommandMissing && output.isNotBlank()) {
+                    val label = if (pyFiles.size == 1) "'${pyFiles.first()}'" else "Python files (${pyFiles.joinToString(", ")})"
+                    errorList.add("Verification error in $label:\n$output")
+                }
+            }
+        }
+
+        if (jsFiles.isNotEmpty()) {
+            val jsChecks = jsFiles.joinToString(" && ") { path -> "node -c \"$path\" 2>&1" }
+            val result = executionProvider.runCommand(jsChecks, workingDir)
+            if (!result.isSuccess) {
+                val output = result.combinedOutput
+                val isCommandMissing = output.contains("not found", ignoreCase = true) ||
+                    output.contains("No such file or directory", ignoreCase = true)
+                if (!isCommandMissing && output.isNotBlank()) {
+                    val label = if (jsFiles.size == 1) "'${jsFiles.first()}'" else "JS files (${jsFiles.joinToString(", ")})"
+                    errorList.add("Verification error in $label:\n$output")
+                }
+            }
+        }
+
+        if (shFiles.isNotEmpty()) {
+            val shChecks = shFiles.joinToString(" && ") { path -> "sh -n \"$path\" 2>&1" }
+            val result = executionProvider.runCommand(shChecks, workingDir)
+            if (!result.isSuccess) {
+                val output = result.combinedOutput
+                val isCommandMissing = output.contains("not found", ignoreCase = true) ||
+                    output.contains("No such file or directory", ignoreCase = true)
+                if (!isCommandMissing && output.isNotBlank()) {
+                    val label = if (shFiles.size == 1) "'${shFiles.first()}'" else "shell scripts (${shFiles.joinToString(", ")})"
+                    errorList.add("Verification error in $label:\n$output")
                 }
             }
         }
